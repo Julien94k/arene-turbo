@@ -1,0 +1,4 @@
+# construire_fennec.py, construire_parc.py, construire_sons_arene.py, mesures.py, convertir_bots.py
+numpy==2.4.6
+pillow==13.0.0
+scipy==1.17.1

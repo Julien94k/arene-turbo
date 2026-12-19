@@ -1,0 +1,29 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="L'Arène Turbo"
+config/description="Voitures à turbo contre ballon géant : jeu libre et matchs contre des bots, physique à 120 Hz."
+run/main_scene="res://arene/arene.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icone.svg"
+
+[autoload]
+
+Jeu="*res://autoload/jeu.gd"
+Audio="*res://autoload/audio.gd"
+
+[display]
+
+window/size/viewport_width=576
+window/size/viewport_height=324
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0614, 0.0615, 0.1161, 1)

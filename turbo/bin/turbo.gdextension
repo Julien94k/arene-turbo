@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "turbo_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+windows.x86_64 = "./turbo.dll"
+linux.x86_64 = "./turbo.so"
+linux.arm64 = "./turbo.so"

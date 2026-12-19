@@ -1,0 +1,734 @@
+extends Node3D
+## Entraînement libre ou match contre les bots. Les actions dédiées disparaissent avec la scène.
+const Sim := preload("res://arene/simulation.gd")
+const Decor := preload("res://arene/decor.gd")
+const Compteur := preload("res://arene/compteur.gd")
+const Menu := preload("res://arene/menu_arene.gd")
+const Reglages := preload("res://arene/reglages_arene.gd")
+const Partie := preload("res://arene/partie.gd")
+const Affichage := preload("res://arene/affichage_partie.gd")
+const Accueil := preload("res://arene/accueil.gd")
+const Bruitage := preload("res://arene/bruitage.gd")
+const SHADER_VITESSE := preload("res://arene/vitesse.gdshader")
+
+var sim := Sim.new()
+var decor := Decor.new()
+var camera := Camera3D.new()
+var police := SystemFont.new()
+var compteur := Compteur.new()
+var menu := Menu.new()
+var accueil := Accueil.new()
+var reglages := Reglages.new()
+var son := Bruitage.new()
+var partie: Partie # nul en jeu libre
+var _voile_vitesse := ColorRect.new()
+var _mat_vitesse := ShaderMaterial.new()
+var suivi := true
+var pause := false
+var manque_place := 0.0
+var manette := false
+var vue_arriere := false
+
+var _axe_auto := Vector3.FORWARD  # direction de la vue en caméra voiture
+var _reprise := 0.0               # vivacité du cap, croît avec le temps passé au sol
+var _normale := Vector3.UP        # axe du pivot : vertical, ou normale du mur
+var _roulis := 0.0
+var _recul_auto := 0.0
+var _pivot_y := 0.0
+var _cap_balle := 0.0
+var _vue_balle := 0.0
+var _bras_balle := 0.0
+var _recul_balle := 0.0
+var _centre_prec := Vector3.ZERO
+var _ballon_prec := Vector3.ZERO
+var _poids_ballon := 1.0
+var _suivi_prec := true
+var _ecart_caps := 0.0
+var _regard_x := 0.0
+var _regard_y := 0.0
+var _arriere := 0.0
+var _saut_demande := false
+var _reste := 0.0
+var _temps := 0.0
+var _volant := 0.0
+var _msaa: int
+var _vsync: int
+var _hitbox := MeshInstance3D.new()
+var _auto_prec := Transform3D.IDENTITY
+var _balle_prec := Transform3D.IDENTITY
+var _franchissement := 0.0
+var _etait_super := false
+var _boost_lisse := 0.0
+var _super_lisse := 0.0
+var _secousse := 0.0
+var _phase_secousse := 0.0
+var _au_sol_prec := true
+var _vy_prec := 0.0
+
+
+func _ready() -> void:
+	if not sim.disponible():
+		set_process(false)
+		set_process_input(false)
+		get_tree().quit(1)
+		return
+	_msaa = get_viewport().msaa_3d
+	_vsync = DisplayServer.window_get_vsync_mode()
+	reglages.charger()
+	reglages.appliquer_input_map()
+	add_child(decor)
+	_creer_hitbox()
+	decor.installer_dalles(sim.dalles)
+	sim.frappe.connect(decor._sillage.frapper)
+	sim.touche.connect(_sur_touche)
+	sim.propulsion.connect(decor._sillage.propulser)
+	sim.propulsion.connect(_sur_propulsion)
+	add_child(camera)
+	camera.near = 0.06
+	camera.far = 190
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	_mat_vitesse.shader = SHADER_VITESSE
+	_voile_vitesse.material = _mat_vitesse
+	_voile_vitesse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_voile_vitesse.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_voile_vitesse)
+	police.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
+	police.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	police.font_weight = 600
+	add_child(compteur)
+	add_child(Affichage.new())
+	add_child(accueil)
+	add_child(menu)
+	add_child(son)
+	actualiser_commandes()
+	actualiser_divers()
+	decor.habiller(reglages.garage)
+	ouvrir_accueil()
+
+
+func _exit_tree() -> void:
+	if not sim.disponible():
+		return
+	get_viewport().msaa_3d = _msaa as Viewport.MSAA
+	DisplayServer.window_set_vsync_mode(_vsync as DisplayServer.VSyncMode)
+	reglages.nettoyer_input_map()
+
+
+func _engager() -> void:
+	_replacer(randi_range(0, Sim.ENGAGEMENTS.size() - 1))
+
+
+func _replacer(index := 0) -> void:
+	var depart: Array = Sim.ENGAGEMENTS[index]
+	sim.replacer(depart[0], depart[1], Sim.CENTRE, 33.3)
+	_recaler()
+
+
+## Après une remise en place : effets éteints et caméra posée sans élan.
+func _recaler() -> void:
+	decor.reinitialiser_effets()
+	son.taire()
+	manque_place = 0.0
+	_reste = 0.0
+	_ecart_caps = 0.0
+	_cap_balle = 0.0
+	_poids_ballon = 1.0 if suivi else 0.0
+	_regard_x = 0.0
+	_regard_y = 0.0
+	_arriere = 0.0
+	vue_arriere = false
+	_saut_demande = false
+	_memoriser_poses()
+	_franchissement = 0.0
+	_etait_super = false
+	_boost_lisse = 0.0
+	_super_lisse = 0.0
+	_secousse = 0.0
+	_au_sol_prec = sim.au_sol
+	_vy_prec = 0.0
+	_afficher(0.0)
+
+
+## Menu principal et garage : la voiture pose sur la pelouse, la partie en cours s'arrête.
+func ouvrir_accueil() -> void:
+	if partie:
+		partie.quitter()
+	partie = null
+	decor.installer_bots([])
+	pause = true
+	_voile_vitesse.visible = false
+	menu.fermer()
+	sim.replacer(Vector3(-6, 0.17, 24), deg_to_rad(-55), Sim.CENTRE)
+	_recaler()
+	compteur.queue_redraw()
+	accueil.ouvrir()
+
+
+func lancer_match() -> void:
+	accueil.fermer()
+	if partie:
+		partie.quitter()
+	var noms := Partie.NOMS.duplicate()
+	noms.shuffle()
+	var d: Dictionary = reglages.divers
+	partie = Partie.new(sim, int(d["format"]), float(d["niveau_bots"]), float(d["duree"]), noms)
+	if partie.phase == &"impossible":
+		push_error("Bots indisponibles. Voir turbo/README.md pour recompiler la bibliothèque.")
+		jeu_libre()
+		return
+	decor.installer_bots(sim.autres)
+	partie.engagement.connect(_recaler)
+	partie.but.connect(_sur_but)
+	partie.fin.connect(_sur_fin)
+	partie.engager()
+	definir_pause(false)
+
+
+func jeu_libre() -> void:
+	accueil.fermer()
+	if partie:
+		partie.quitter()
+	partie = null
+	decor.installer_bots([])
+	actualiser_commandes()
+	_engager()
+	definir_pause(false)
+
+
+func _sur_propulsion(genre: StringName) -> void:
+	son.propulser(genre)
+	if genre == &"reset":
+		vibrer(0.8, 0.25, 0.14)
+
+
+func _sur_touche(place: int) -> void:
+	son.frapper(sim.impact, sim.position.distance_to(sim.ballon) - 1.2 if place > 0 else 0.0)
+	if place == 0:
+		var force := clampf(sim.impact / 22.0, 0.0, 1.0)
+		vibrer(0.3 + 0.7 * force, force, 0.07 + 0.11 * force)
+
+
+## Vibration de la manette, si elle est activée dans l'onglet Commandes. leger et lourd : les deux moteurs, de 0 à 1.
+func vibrer(leger: float, lourd: float, duree: float) -> void:
+	if not manette or not bool(reglages.commandes["vibrations"]) or Jeu.commandes_simulees:
+		return
+	var gain := float(reglages.commandes["force_vibrations"])
+	for id in Input.get_connected_joypads():
+		# Un choc en cours n'est pas coupé par le léger bourdonnement du turbo.
+		if Input.get_joy_vibration_remaining_duration(id) > duree:
+			continue
+		Input.start_joy_vibration(id, clampf(leger * gain, 0.0, 1.0), clampf(lourd * gain, 0.0, 1.0), duree)
+
+
+func _sur_but(camp: int, _place: int) -> void:
+	decor._sillage.exploser(Vector3(sim.ballon.x, sim.ballon.y, signf(sim.ballon.z) * Sim.LONGUEUR), decor.COULEURS[camp], 2.0)
+	Audio.jouer("but_pour" if camp == 0 else "but_contre")
+
+
+func _sur_fin(gagnant: int) -> void:
+	Audio.jouer("victoire" if gagnant == 0 else "defaite")
+	definir_pause(true, "fin")
+
+
+func definir_pause(actif: bool, onglet := "pause") -> void:
+	pause = actif
+	_saut_demande = false
+	_voile_vitesse.visible = not pause
+	if pause:
+		menu.ouvrir(onglet)
+	else:
+		menu.fermer()
+	compteur.queue_redraw()
+
+
+func actualiser_camera_apercu() -> void:
+	if not accueil.actif:
+		_afficher(0.0)
+
+
+func actualiser_commandes() -> void:
+	sim.definir_boost_infini(partie == null and bool(reglages.commandes["boost_infini"]))
+	compteur.queue_redraw()
+
+
+## Applique les onglets Entraînement, Interface, Streams, Audio et Vidéo.
+func actualiser_divers() -> void:
+	var d: Dictionary = reglages.divers
+	_hitbox.visible = bool(d["hitbox"])
+	son.regler_volume(float(d["volume"]) / 100.0)
+	var niveaux := {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X, 8: Viewport.MSAA_8X}
+	get_viewport().msaa_3d = niveaux[int(d["anticrenelage"])]
+	if not Jeu.commandes_simulees:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(d["vsync"]) else DisplayServer.VSYNC_DISABLED)
+	compteur.queue_redraw()
+
+
+func _creer_hitbox() -> void:
+	var aretes := ImmediateMesh.new()
+	aretes.surface_begin(Mesh.PRIMITIVE_LINES)
+	var d := Sim.DEMI_BOITE
+	for axe in 3:
+		for i in [-1.0, 1.0]:
+			for j in [-1.0, 1.0]:
+				for bout in [-1.0, 1.0]:
+					var p := Vector3.ZERO
+					p[axe] = d[axe] * bout
+					p[(axe + 1) % 3] = d[(axe + 1) % 3] * i
+					p[(axe + 2) % 3] = d[(axe + 2) % 3] * j
+					aretes.surface_add_vertex(p)
+	aretes.surface_end()
+	var matiere := StandardMaterial3D.new()
+	matiere.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	matiere.albedo_color = Color("ffe14a")
+	matiere.no_depth_test = true
+	_hitbox.mesh = aretes
+	_hitbox.material_override = matiere
+	_hitbox.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	decor.auto.add_child(_hitbox)
+
+
+func quitter() -> void:
+	get_tree().quit()
+
+
+## Commandes du ballon partagées par les raccourcis et le menu.
+func placer_ballon(mode: StringName) -> void:
+	manque_place = 0.0 if sim.placer_ballon(mode) else 1.2
+	if manque_place == 0.0:
+		decor._sillage.effacer_frappe()
+	_balle_prec = Transform3D(sim.rotation_ballon, sim.ballon)
+
+
+func _input(e: InputEvent) -> void:
+	if e.is_echo():
+		return
+	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.4):
+		manette = true
+	elif e is InputEventKey or e is InputEventMouseButton:
+		manette = false
+	if pause:
+		if accueil.gerer_entree(e) or (menu.visible and menu.gerer_entree(e)):
+			get_viewport().set_input_as_handled()
+			return
+		if not accueil.actif and e.is_action_pressed("arene_pause"):
+			definir_pause(false)
+			get_viewport().set_input_as_handled()
+			return
+		return
+	if e.is_action_pressed("arene_pause"):
+		definir_pause(true)
+	elif partie == null and e.is_action_pressed("arene_replacer"):
+		_engager()
+	else:
+		for mode in ["devant", "capot", "passe", "air"]:
+			if partie == null and e.is_action_pressed("arene_" + mode):
+				placer_ballon(mode)
+				return
+		if e.is_action_pressed("arene_camera"):
+			if bool(reglages.camera["bascule_ballon"]):
+				suivi = not suivi
+			else:
+				suivi = true
+		elif e.is_action_released("arene_camera") and not bool(reglages.camera["bascule_ballon"]):
+			suivi = false
+		if e.is_action_pressed("arene_saut"):
+			_saut_demande = true
+
+
+func _notification(quoi: int) -> void:
+	if quoi == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not Jeu.commandes_simulees:
+		if not pause:
+			definir_pause(true)
+
+
+func _process(delta: float) -> void:
+	son.pauser(pause)
+	if pause:
+		return
+	if not bool(reglages.camera["bascule_ballon"]):
+		suivi = Input.is_action_pressed("arene_camera")
+	manque_place = maxf(0.0, manque_place - delta)
+	if partie == null:
+		delta *= float(reglages.divers["vitesse"]) / 100.0
+	var gaz := Input.get_axis("arene_freiner", "arene_accelerer")
+	var roulis_dir := Input.get_axis("arene_roulis_g", "arene_roulis_d")
+	var sens_dir := float(reglages.commandes["sens_direction"])
+	var sens_air := float(reglages.commandes["sens_air"])
+	var volant_sol := _axe("gauche", "droite", sens_dir)
+	var volant_air := _axe("gauche", "droite", sens_air)
+	var tangage := _axe("haut", "bas", sens_air)
+	if bool(reglages.commandes["inverser_tangage"]):
+		tangage = -tangage
+	# Le seuil d'esquive se mesure sur le stick avant la zone morte et la sensibilité.
+	var brut_x := _axe_brut("gauche", "droite")
+	var brut_y := _axe_brut("haut", "bas")
+	var amplitude_esquive := Vector2(brut_x, brut_y).length()
+	var zone_esquive := float(reglages.commandes["zone_esquive"])
+	var tonneau_libre := Input.is_action_pressed("arene_tonneau")
+	var saut := Input.is_action_pressed("arene_saut")
+	var boost := Input.is_action_pressed("arene_boost")
+	var glisse := Input.is_action_pressed("arene_deraper")
+	_volant = volant_sol
+	var impact := 0.0
+	var choc_sol := false
+	_reste += minf(delta, 0.1)
+	while _reste >= Sim.PAS:
+		if partie and not partie.joue():
+			var avant := ceili(partie.attente)
+			partie.patienter(Sim.PAS)
+			if partie.phase == &"decompte" and ceili(partie.attente) != avant:
+				Audio.jouer("decompte")
+			elif partie.phase == &"jeu":
+				Audio.jouer("coup_envoi")
+			_saut_demande = false
+			_reste -= Sim.PAS
+			_temps += Sim.PAS
+			continue
+		var demolie := sim.demolie
+		var poussee := 1.0 if boost and sim.reserve > 0 and sim.au_sol else gaz
+		var volant_pas := volant_sol
+		var lacet_pas := volant_sol
+		var tangage_pas := tangage
+		var roulis_pas := roulis_dir
+		if not sim.au_sol:
+			if tonneau_libre:
+				lacet_pas = 0.0
+				roulis_pas = clampf(roulis_dir + volant_air, -1.0, 1.0)
+			else:
+				lacet_pas = volant_air
+			if _saut_demande and maxf(amplitude_esquive, absf(roulis_dir)) < zone_esquive:
+				lacet_pas = 0.0
+				tangage_pas = 0.0
+				roulis_pas = 0.0
+		_memoriser_poses()
+		var avant_pas := sim.vitesse
+		var delais_prec := sim.delais
+		sim.avancer(poussee, volant_pas, tangage_pas, roulis_pas, _saut_demande, saut, boost, glisse, lacet_pas)
+		if demolie and not sim.demolie:
+			_memoriser_poses()
+			_afficher(0.0)
+		elif sim.demolie and not demolie:
+			decor._sillage.exploser(sim.position, decor.COULEURS[0], 0.45)
+			Audio.jouer("demolition")
+		if sim.au_sol and not _au_sol_prec and not sim.sur_ballon:
+			# Vitesse vers la surface touchée, sol comme mur.
+			var chute := -avant_pas.dot(sim.axes.y)
+			son.receptionner(chute)
+			decor._sillage.poser(sim.position - sim.axes.y * 0.17, sim.axes.y, chute)
+			vibrer(0.0, clampf(chute / 16.0, 0.0, 0.8), 0.10)
+			choc_sol = choc_sol or _vy_prec < -7.0
+		if not sim.contact:
+			son.rebondir(sim.impact, sim.position.distance_to(sim.ballon))
+		for k in sim.delais.size():
+			if sim.delais[k] > 0.0 and delais_prec[k] == 0.0:
+				var ecart: float = sim.dalles[k].distance_to(sim.position)
+				if ecart < 3.2:
+					son.jouer("sphere" if k in decor.spheres else "dalle", -4.0)
+					vibrer(0.35, 0.0, 0.08)
+		_au_sol_prec = sim.au_sol
+		_vy_prec = sim.vitesse.y
+		impact = maxf(impact, sim.impact)
+		_saut_demande = false
+		_reste -= Sim.PAS
+		_temps += Sim.PAS
+		if partie:
+			partie.avancer()
+			if pause: # fin du match
+				return
+	if partie: # les frappes des autres s'entendent selon la distance
+		impact /= 1.0 + maxf(0.0, sim.position.distance_to(sim.ballon) - 4.0) / 18.0
+	if bool(reglages.camera["secousses"]):
+		if impact > 5.0:
+			_secousse = maxf(_secousse, clampf((impact - 4.0) * 0.015, 0.0, 0.14))
+		if choc_sol:
+			_secousse = maxf(_secousse, 0.06)
+	else:
+		_secousse = 0.0
+	son.actualiser(sim, delta)
+	if sim.turbo:
+		vibrer(0.16, 0.0, 0.06)
+	_afficher(delta, clampf(_reste / Sim.PAS, 0.0, 1.0))
+
+
+func _memoriser_poses() -> void:
+	_auto_prec = Transform3D(sim.axes, sim.position)
+	_balle_prec = Transform3D(sim.rotation_ballon, sim.ballon)
+	for v in sim.autres:
+		v.pose_prec = Transform3D(v.axes, v.position)
+
+
+func _axe_brut(negatif: StringName, positif: StringName) -> float:
+	return Input.get_action_raw_strength("arene_" + positif) - Input.get_action_raw_strength("arene_" + negatif)
+
+
+func _axe(negatif: StringName, positif: StringName, sensibilite := 1.0) -> float:
+	var brut := _axe_brut(negatif, positif)
+	var morte := float(reglages.commandes["zone_morte"])
+	var utile := clampf((absf(brut) - morte) / maxf(1.0 - morte, 0.01), 0.0, 1.0)
+	return signf(brut) * clampf(utile * sensibilite, 0.0, 1.0)
+
+
+func _pivot_manette(stick: Vector2) -> Vector2:
+	var seuil := float(reglages.commandes["zone_camera"])
+	var amplitude := clampf((stick.length() - seuil) / (1.0 - seuil), 0.0, 1.0)
+	return stick.normalized() * amplitude
+
+
+func fov_vertical(fov_horizontal: float) -> float:
+	var taille := get_viewport().get_visible_rect().size if is_inside_tree() else Jeu.ECRAN
+	var aspect := taille.x / taille.y if taille.y > 0.0 else (16.0 / 9.0)
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_horizontal * 0.5)) / aspect))
+
+
+# Lois de la caméra de Rocket League, mesurées image par image sur deux vidéos de jeu et leurs
+# replays (docs/camera.md). L'œil est au bout d'un bras droit qui part d'un pivot
+# placé à la hauteur réglée au-dessus de la voiture, et il regarde dans l'axe de ce bras.
+# Caméra ballon, en degrés : la vue reste à l'angle réglé tant que la balle est à moins
+# d'une vingtaine de degrés de l'horizon. Valeurs données pour l'angle de -3° de la vidéo.
+const ELEVATIONS: Array[float] = [-85, -70, -50, -40, -32, -25, -18, -10, 0, 10, 18, 25, 32, 40, 50, 65, 85]
+const VUE_BALLON: Array[float] = [-70, -59, -40.5, -32.5, -14.1, -5.7, -3.3, -3, -3, -3, -2.6, 2.3, 10.7, 25, 37.9, 48.5, 62]
+const BRAS_BALLON: Array[float] = [-72, -61, -43, -36, -20.5, -12.5, -7, -4.4, -3, -4.3, -4.8, -2.7, 2.8, 16.5, 28.5, 39.5, 53]
+
+
+func _loi(valeurs: Array[float], elevation: float) -> float:
+	var e := clampf(rad_to_deg(elevation), ELEVATIONS[0], ELEVATIONS[-1])
+	var i := 1
+	while e > ELEVATIONS[i]:
+		i += 1
+	return deg_to_rad(remap(e, ELEVATIONS[i-1], ELEVATIONS[i], valeurs[i-1], valeurs[i]) + 3.0)
+
+
+# L'œil s'arrête à 12 cm du sol et du plafond, sans à-coup.
+func _butee(y: float) -> float:
+	var marge := 0.12
+	var u := clampf(y / (2.0 * marge), 0.0, 1.0)
+	return y if u >= 1.0 else marge + marge * u * u
+
+
+# Allongement du bras selon la vitesse vers l'avant de la vue. Il raccourcit, en plus doux,
+# quand la voiture vient vers la caméra.
+func _allonge(v: float, gain: float, exposant: float) -> float:
+	var course := gain * pow(absf(v) / 14.0, exposant)
+	return course if v >= 0.0 else -minf(0.6 * course, 0.5)
+
+
+func _cap_de(v: Vector3) -> float:
+	return atan2(-v.x, -v.z)
+
+
+# Direction que vise la caméra voiture. Au sol elle suit le nez, sur un mur la trajectoire,
+# en vol la vitesse. `chute` est l'angle réglé, ramené à la longueur courante du bras.
+func _cible_auto(voiture: Transform3D, chute: float) -> Vector3:
+	var v := sim.vitesse
+	var vitesse := v.length()
+	if not sim.au_sol:
+		if vitesse < 0.05:
+			return _axe_auto
+		return Vector3(v.x, v.y * 0.53, v.z).normalized()
+	var n := voiture.basis.y
+	var nez := -voiture.basis.z
+	var glisse := (v - n * v.dot(n)).normalized()
+	var avance := v.dot(nez) > 0.0
+	if n.y > 0.95:
+		var poids := 0.64 * pow(minf(vitesse / 14.0, 1.2), 2.0) if avance else 0.0
+		var d := nez.lerp(glisse, poids)
+		d.y = 0.0
+		d = d.normalized()
+		d.y = chute
+		return d
+	var direction := glisse if avance and vitesse > 1.5 else nez
+	# En montant ou en descendant un mur, la vue garde un peu de recul sur la pente.
+	var mur := 1.0 - absf(n.y)
+	direction -= n * (0.37 * direction.y * mur)
+	direction.y += 0.041 * mur
+	return (direction + n * chute * absf(n.y)).normalized()
+
+
+func _afficher(delta: float, fraction := 1.0) -> void:
+	# La voiture, la balle et la caméra observent le même instant entre deux pas à 120 Hz.
+	var voiture := _auto_prec.interpolate_with(Transform3D(sim.axes, sim.position), fraction)
+	var ballon := _balle_prec.interpolate_with(Transform3D(sim.rotation_ballon, sim.ballon), fraction)
+	var centre := voiture.origin
+	_franchissement = maxf(0.0, _franchissement - delta)
+	if sim.supersonique and not _etait_super and delta > 0.0:
+		_franchissement = 0.30
+		son.passer()
+		vibrer(0.5, 0.3, 0.16)
+	_etait_super = sim.supersonique
+	var cam: Dictionary = reglages.camera
+	var dist_base := float(cam["distance"]) / 100.0
+	var haut_base := float(cam["hauteur"]) / 100.0
+	var angle_rad := deg_to_rad(float(cam["angle"]))
+	var rigidite := float(cam["rigidite"])
+	var pivot_vit := float(cam["pivot"])
+	var trans_vit := float(cam["transition"])
+	var vitesse := sim.vitesse.length()
+
+	# Lissage des états d'accélération et de vitesse supersonique (effets visuels + caméra).
+	var cible_boost := 1.0 if sim.turbo else 0.0
+	var cible_super := 1.0 if sim.supersonique else 0.0
+	var amorti := 1.0 if delta <= 0.0 else 1.0 - exp(-lerpf(6.5, 15.0, rigidite) * delta)
+	_boost_lisse = lerpf(_boost_lisse, cible_boost, amorti)
+	_super_lisse = lerpf(_super_lisse, cible_super, amorti)
+
+	# Recul : il dépend de la vitesse vers l'avant de la vue, pas de la vitesse totale.
+	var souplesse := (1.0 - rigidite) / 0.65
+	var gain_auto := (0.72 if sim.au_sol and voiture.basis.y.y < 0.95 else 0.90) * souplesse
+	var axe_b := Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
+	if delta <= 0.0:
+		_reprise = 40.0 if sim.au_sol else 0.0
+		# Sans élan, la vue part dans l'axe de la voiture et non dans celui d'avant la remise en place.
+		_axe_auto = -voiture.basis.z
+		_axe_auto = _cible_auto(voiture, sin(angle_rad))
+		_normale = voiture.basis.y if sim.au_sol else Vector3.UP
+		_pivot_y = centre.y
+		_centre_prec = centre
+		_ballon_prec = ballon.origin
+		_recul_auto = _allonge(sim.vitesse.dot(_axe_auto), gain_auto, 0.81)
+	elif not suivi and _suivi_prec and _poids_ballon > 0.9:
+		# En quittant le ballon, la caméra voiture repart de la trajectoire, vue à plat.
+		# Si la vue n'avait pas fini d'arriver sur le ballon, elle part de là où elle en était.
+		_cap_balle = wrapf(_cap_de(_axe_auto) + _ecart_caps * _poids_ballon, -PI, PI)
+		_vue_balle = lerpf(asin(clampf(_axe_auto.y, -1.0, 1.0)) - angle_rad, _vue_balle, _poids_ballon)
+		_bras_balle = lerpf(asin(clampf(_axe_auto.y, -1.0, 1.0)) - angle_rad, _bras_balle, _poids_ballon)
+		_recul_balle = lerpf(_recul_auto, _recul_balle, _poids_ballon)
+		_poids_ballon = 1.0
+		axe_b = Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
+		_axe_auto = _cible_auto(voiture, sin(angle_rad))
+		if not sim.au_sol:
+			_axe_auto.y = 0.0
+			# Saut sur place : aucune trajectoire à plat, garder le cap de la vue.
+			_axe_auto = _axe_auto.normalized() if _axe_auto.length() > 0.05 else axe_b
+		_recul_auto = _recul_balle
+		_ecart_caps = angle_difference(_cap_de(_axe_auto), _cap_balle)
+	_suivi_prec = suivi
+	# Les sous-pas rendent le mouvement identique quel que soit le nombre d'images par seconde.
+	var pas := maxi(1, ceili(delta / Sim.PAS))
+	var h := delta / pas
+	for i in pas:
+		var u := float(i + 1) / pas
+		var c := _centre_prec.lerp(centre, u)
+		var vers := _ballon_prec.lerp(ballon.origin, u) - c - Vector3(0, haut_base, 0)
+		var plat := Vector2(vers.x, vers.z).length()
+		var cap_cible := _cap_de(vers) if plat > 0.05 else _cap_balle
+		var elevation := atan2(vers.y - 0.24, plat + 0.2)
+		var vue_cible := _loi(VUE_BALLON, elevation)
+		var bras_cible := _loi(BRAS_BALLON, elevation)
+		# En caméra voiture, la vue ballon reste pointée sans retard : la bascule part droit vers lui.
+		if delta <= 0.0 or (_poids_ballon == 0.0 and not suivi):
+			_cap_balle = cap_cible
+			_vue_balle = vue_cible
+			_bras_balle = bras_cible
+			axe_b = Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
+			_recul_balle = _allonge(sim.vitesse.dot(axe_b), 0.70 * souplesse, 0.9)
+		if delta <= 0.0:
+			break
+		_pivot_y = lerpf(_pivot_y, c.y, 1.0 - exp(-50.0 * h))
+		# Caméra ballon. Les plafonds évitent un demi-tour sec quand le ballon passe à la verticale.
+		# Le retard de 10,6/s ne s'installe qu'une fois la bascule presque finie.
+		var suite := lerpf(60.0, 10.6, smoothstep(0.5, 1.0, _poids_ballon))
+		var tour := angle_difference(_cap_balle, cap_cible) * (1.0 - exp(-suite * h))
+		_cap_balle = wrapf(_cap_balle + clampf(tour, -5.9 * h, 5.9 * h), -PI, PI)
+		_vue_balle += clampf((vue_cible - _vue_balle) * (1.0 - exp(-11.5 * h)), -3.0 * h, 3.0 * h)
+		_bras_balle += clampf((bras_cible - _bras_balle) * (1.0 - exp(-11.5 * h)), -3.0 * h, 3.0 * h)
+		axe_b = Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
+		_recul_balle = lerpf(_recul_balle, _allonge(sim.vitesse.dot(axe_b), 0.70 * souplesse, 0.9), 1.0 - exp(-4.1 * h))
+		# Caméra voiture : vive au sol, lente en vol, et d'autant plus que la voiture est lente.
+		var taux := 4.48
+		if not sim.au_sol:
+			taux = 2.0 * pow(vitesse / 14.0, 0.86)
+			_reprise = minf(taux, 40.0)
+		elif voiture.basis.y.y > 0.95:
+			_reprise = lerpf(_reprise, 40.0 + 2.0 * vitesse, 1.0 - exp(-0.7 * h))
+			taux = _reprise
+		else:
+			_reprise = taux
+		var cible := _cible_auto(voiture, sin(angle_rad) * dist_base / (dist_base + _recul_auto))
+		var suivante := _axe_auto.lerp(cible, 1.0 - exp(-taux * h))
+		if suivante.length() > 0.05:
+			_axe_auto = suivante.normalized()
+		_recul_auto = lerpf(_recul_auto, _allonge(sim.vitesse.dot(_axe_auto), gain_auto, 0.81), 1.0 - exp(-9.0 * h))
+		_normale = _normale.lerp(voiture.basis.y if sim.au_sol else Vector3.UP, 1.0 - exp(-12.0 * h))
+	_centre_prec = centre
+	_ballon_prec = ballon.origin
+
+	# Bascule entre les deux caméras : approche exponentielle, presque finie en 0,4 s.
+	var cible_poids := 1.0 if suivi else 0.0
+	if delta <= 0.0:
+		_poids_ballon = cible_poids
+	else:
+		_poids_ballon = lerpf(_poids_ballon, cible_poids, 1.0 - exp(-5.8 * trans_vit * delta))
+		if absf(_poids_ballon - cible_poids) < 0.004:
+			_poids_ballon = cible_poids
+	var t_balle := _poids_ballon
+
+	# Stick droit (Swivel Speed) et vue arrière 180°.
+	var stick := Vector2.ZERO
+	if not Jeu.commandes_simulees and not pause and not Input.get_connected_joypads().is_empty():
+		var id := Input.get_connected_joypads()[0]
+		stick = Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
+		stick = _pivot_manette(stick)
+	var signe_y := -1.0 if bool(cam["inverser_pivot"]) else 1.0
+	var taux_pivot := lerpf(5.0, 26.0, (pivot_vit - 1.0) / 9.0)
+	if delta <= 0.0:
+		_regard_x = -stick.x * PI
+		_regard_y = stick.y * signe_y * 0.72
+	else:
+		_regard_x = lerpf(_regard_x, -stick.x * PI, 1.0 - exp(-taux_pivot * delta))
+		_regard_y = lerpf(_regard_y, stick.y * signe_y * 0.72, 1.0 - exp(-taux_pivot * delta))
+	vue_arriere = not pause and InputMap.has_action("arene_arriere") and Input.is_action_pressed("arene_arriere")
+	var cible_arr := PI if vue_arriere else 0.0
+	_arriere = cible_arr if delta <= 0.0 else lerpf(_arriere, cible_arr, 1.0 - exp(-28.0 * delta))
+
+	# Garder le même côté pendant une bascule si le ballon franchit l'axe arrière.
+	var cap_auto := _cap_de(_axe_auto)
+	var ecart := angle_difference(cap_auto, _cap_balle)
+	if t_balle > 0.0 and t_balle < 1.0:
+		_ecart_caps += angle_difference(_ecart_caps, ecart)
+	else:
+		_ecart_caps = ecart
+	var cap_final := cap_auto + _ecart_caps * t_balle + _regard_x + _arriere
+	var pente_auto := asin(clampf(_axe_auto.y, -1.0, 1.0))
+	var elev_final := clampf(lerpf(pente_auto, _vue_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
+	var elev_bras := clampf(lerpf(pente_auto, _bras_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
+	# Le bras se resserre un peu quand il plonge sous un ballon haut.
+	var serre := 1.0 - 0.08 * smoothstep(deg_to_rad(8.0), deg_to_rad(25.0), _bras_balle + angle_rad)
+	var dist_eff := lerpf(dist_base + _recul_auto, (dist_base + _recul_balle) * serre, t_balle)
+	# Sans normalisation : en quittant le plafond, le pivot traverse la voiture sans saut.
+	# Sur un mur, le pivot s'écarte le long de la normale et l'horizon penche légèrement.
+	var pivot := Vector3(centre.x, _pivot_y, centre.z) + _normale.lerp(Vector3.UP, t_balle) * haut_base
+	var droite := _axe_auto.cross(Vector3.UP).normalized()
+	var roulis_cible := -deg_to_rad(8.5) * (voiture.basis.y.dot(droite) if sim.au_sol else 0.0) * cos(pente_auto)
+	_roulis = roulis_cible if delta <= 0.0 else lerpf(_roulis, roulis_cible, 1.0 - exp(-5.0 * delta))
+	# Au sol ou au plafond, seule la hauteur de l'œil est retenue : la voiture grossit un peu.
+	var oeil_y := _butee(pivot.y - sin(elev_bras) * dist_eff)
+	oeil_y = Sim.HAUTEUR - _butee(Sim.HAUTEUR - oeil_y)
+	var rayon := cos(elev_bras) * dist_eff
+	var oeil := Vector3(pivot.x + sin(cap_final) * rayon, oeil_y, pivot.z + cos(cap_final) * rayon)
+	camera.fov = fov_vertical(float(cam["fov"]))
+
+	# Secousses éventuelles (désactivées par défaut).
+	if _secousse > 0.0005 and delta > 0.0:
+		_phase_secousse += delta * 58.0
+		_secousse = maxf(0.0, _secousse - delta * 0.55)
+		var base_cam := Basis.from_euler(Vector3(elev_final, cap_final, 0.0))
+		oeil += (base_cam.x * sin(_phase_secousse) + base_cam.y * cos(_phase_secousse * 1.37)) * _secousse
+
+	camera.position = oeil
+	camera.rotation = Vector3(elev_final, cap_final, _roulis * (1.0 - t_balle) * cos(_regard_x + _arriere))
+
+	if partie and partie.phase == &"but":
+		ballon.origin = Vector3(0, -60, 0) # le ballon a explosé, sa caméra reste sur le but
+	decor.auto.visible = not sim.demolie
+	decor.placer_bots(sim.autres, fraction, _temps, delta)
+	decor.placer(sim, voiture, ballon, _temps, _volant, delta, _franchissement)
+	# Le souffle suit la trajectoire à l'écran, même en caméra ballon de profil.
+	var v_locale := camera.basis.transposed() * sim.vitesse.normalized()
+	var vitesse_ecran := Vector2(v_locale.x, -v_locale.y)
+	var intensite_vit := smoothstep(10.0, 22.0, vitesse) * (0.12 + _boost_lisse * 0.22 + _super_lisse * 0.34)
+	_voile_vitesse.visible = not pause and (intensite_vit > 0.005 or _franchissement > 0.0)
+	_mat_vitesse.set_shader_parameter("intensite", intensite_vit)
+	_mat_vitesse.set_shader_parameter("direction", vitesse_ecran)
+	_mat_vitesse.set_shader_parameter("passage", _franchissement / 0.30)
+	_mat_vitesse.set_shader_parameter("temps", _temps)
+	compteur.actualiser()

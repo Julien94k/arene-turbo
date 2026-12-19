@@ -1,0 +1,76 @@
+diff --git a/include/rocketgpu/detail/step/arena_ball.hpp b/include/rocketgpu/detail/step/arena_ball.hpp
+index 3470548..8f2de19 100644
+--- a/include/rocketgpu/detail/step/arena_ball.hpp
++++ b/include/rocketgpu/detail/step/arena_ball.hpp
+@@ -312,5 +312,5 @@ ROCKETGPU_HD ROCKETGPU_HOST_INLINE bool CarWorldPlanesOnlyEarlyOut(
+         float early_plane_threshold_bt = plane_threshold_bt;
+         float early_plane_window_bt = plane_window_bt;
+-        if (!kUsePlaneOutOfReach && mutator.arena_collision != 1) {
++        if (!kUsePlaneOutOfReach && !mutator.arena_collision) {
+             CarWorldNoPlaneDistances(early_plane_d);
+         } else if (!kUsePlaneOutOfReach) {
+@@ -453,8 +453,7 @@ ROCKETGPU_HD ROCKETGPU_HOST_INLINE ContactAccumulator SolveCarWorldStaticContact
+     float plane_threshold_bt = 0.0f;
+     float plane_window_bt = 0.0f;
+-    if (kUsePlaneOutOfReach && ROCKETGPU_HOST_LIKELY(mutator.arena_collision == 1)) {
++    if (kUsePlaneOutOfReach && mutator.arena_collision) {
+         CarWorldPlaneSupportDistances(car, cfg, plane_d, plane_threshold_bt, plane_window_bt, shape);
+-    } else if (kUsePlaneOutOfReach && mutator.arena_collision) {
+-        CarWorldNoPlaneDistances(plane_d);
++
+     }
+ #if defined(__CUDA_ARCH__)
+@@ -475,5 +474,5 @@ ROCKETGPU_HD ROCKETGPU_HOST_INLINE ContactAccumulator SolveCarWorldStaticContact
+         float early_plane_threshold_bt = plane_threshold_bt;
+         float early_plane_window_bt = plane_window_bt;
+-        if (!kUsePlaneOutOfReach && mutator.arena_collision != 1) {
++        if (!kUsePlaneOutOfReach && !mutator.arena_collision) {
+             CarWorldNoPlaneDistances(early_plane_d);
+         } else if (!kUsePlaneOutOfReach) {
+@@ -1470,5 +1469,5 @@ ROCKETGPU_HD int BallWorldPlaneSlotCount(const MutatorConfig& mutator) {
+                    mutator.game_mode == static_cast<uint8_t>(Mode::Soccar)
+                ? kBallWorldPlaneSlots
+-               : (mutator.arena_collision == 2 ? 0 : 4);
++               : (4);
+ }
+ 
+diff --git a/include/rocketgpu/detail/step/arena_geometry.hpp b/include/rocketgpu/detail/step/arena_geometry.hpp
+index 09241a5..2f57da4 100644
+--- a/include/rocketgpu/detail/step/arena_geometry.hpp
++++ b/include/rocketgpu/detail/step/arena_geometry.hpp
+@@ -4085,5 +4085,6 @@ ROCKETGPU_HD void BulletSweepAddStatics(BulletSweepHistory& h, bool arena_static
+         }
+     };
+-    for (int k = goal_floors ? 0 : 2; arena_static && planes && k < 6; ++k) {
++    for (int k = goal_floors ? 0 : 2; arena_static && k < 6; ++k) {
++        if (!planes && k < 2) continue; // Turbo: floor, ceiling and side planes with custom meshes.
+         const int plane_rank = k < 2 ? 4 + k : k - 2;
+         ::rocketgpu::Vec3 shape_min(0.0f, 0.0f, 0.0f), shape_max(0.0f, 0.0f, 0.0f);
+diff --git a/include/rocketgpu/detail/step/env_step.hpp b/include/rocketgpu/detail/step/env_step.hpp
+index 29d60d8..1ab4fe5 100644
+--- a/include/rocketgpu/detail/step/env_step.hpp
++++ b/include/rocketgpu/detail/step/env_step.hpp
+@@ -6469,8 +6469,6 @@ ROCKETGPU_HD ROCKETGPU_CAR_WORLD_ALWAYS_INLINE bool TryCarWorldRowsPlanesOnly(
+         float plane_threshold_bt = 0.0f;
+         float plane_window_bt = 0.0f;
+-        if (cfg.mutator.arena_collision == 1) {
++        if (cfg.mutator.arena_collision) {
+             CarWorldPlaneSupportDistances(car, car_cfg, plane_d, plane_threshold_bt, plane_window_bt, nullptr);
+-        } else if (cfg.mutator.arena_collision) {
+-            CarWorldNoPlaneDistances(plane_d);
+         }
+         const ArenaBroadphaseGrid grid = MakeArenaBroadphaseGrid(cfg);
+diff --git a/include/rocketgpu/detail/step/raycast_wheels_and_contact_prep.hpp b/include/rocketgpu/detail/step/raycast_wheels_and_contact_prep.hpp
+index 9a63bc4..40b83d9 100644
+--- a/include/rocketgpu/detail/step/raycast_wheels_and_contact_prep.hpp
++++ b/include/rocketgpu/detail/step/raycast_wheels_and_contact_prep.hpp
+@@ -139,8 +139,5 @@ ROCKETGPU_HD ROCKETGPU_HOST_INLINE ArenaRayHit CastArenaRayDeltaBt(
+         return best;
+     }
+-    if (mesh_ray_cast_bt && mesh_bvh_meshes != nullptr && mesh_bvh_mesh_count > 0 &&
+-        ROCKETGPU_HOST_UNLIKELY(mesh_bvh_meshes[0].ray_neg_x_plane_pos < 0)) {
+-        return best;
+-    }
++    // Turbo: cast against the planes as well as our custom banks.
+     if (ray_min_bt.x > -81.9f && ray_max_bt.x < 81.9f && ray_max_bt.z < 40.8f &&
+         ray_min_bt.y > -200.0f && ray_max_bt.y < 200.0f && ray_min_bt.z > -20.0f) {
