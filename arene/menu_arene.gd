@@ -349,8 +349,7 @@ func _prereglage_manette() -> String:
 	var actuelles: Dictionary = get_parent().reglages.liaisons
 	for cle in ["defaut", "competitif"]:
 		var source := _liaisons_prereglage(cle)
-		# Le fichier JSON relit les codes en nombres décimaux : comparer les noms affichés.
-		if source.keys().all(func(nom): return actuelles[nom]["manette"].map(Reglages.nom_entree) == source[nom]["manette"].map(Reglages.nom_entree)):
+		if source.keys().all(func(nom): return actuelles[nom]["manette"] == source[nom]["manette"]):
 			return cle
 	return ""
 

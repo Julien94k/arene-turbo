@@ -304,13 +304,38 @@ func _garage(scene: Node) -> void:
 	verifier(accueil.actif and scene.pause and scene.partie == null and scene.decor.bots.is_empty(), "Retour du match à l'accueil")
 
 
+func _preferences(scene: Node) -> void:
+	var r: RefCounted = scene.Reglages.new()
+	var defaut: Dictionary = r.liaisons_defaut()
+	r._restaurer({"camera": {"fov": null, "distance": 310.0}, "commandes": {"vibrations": "non"},
+		"divers": {"volume": -5.0}, "liaisons": {"accelerer": {"clavier": [null]},
+		"freiner": {"manette": [{"t": "joy_axis", "a": 99, "s": 1.0}]},
+		"saut": {"clavier": []}, "boost": {"clavier": [{"t": "key", "c": KEY_P}]}}})
+	verifier(r.camera.fov == 110.0 and r.camera.distance == 310.0 and not r.commandes.vibrations and r.divers.volume == 0.0,
+		"Préférences abîmées ignorées et valeurs valides conservées")
+	verifier(r.liaisons.accelerer == defaut.accelerer and r.liaisons.freiner == defaut.freiner,
+		"Liaisons nulles ou hors limites remplacées par les touches par défaut")
+	verifier(r.liaisons.saut.clavier.is_empty() and r.liaisons.boost.clavier[0].c == KEY_P,
+		"Touche effacée et touche personnalisée conservées")
+	var perso: Dictionary = r.liaisons_competitif()
+	r._restaurer(JSON.parse_string(JSON.stringify({"liaisons": perso})))
+	verifier(r.liaisons == perso, "Profil manette relu depuis le JSON")
+
+
 func _commandes() -> void:
 	change_scene_to_file("res://arene/arene.tscn")
 	await scene_changed
 	var scene := current_scene
 	scene.reglages.persister = false
+	_preferences(scene)
 	verifier(scene.accueil.actif and scene.pause, "L'arène s'ouvre sur l'accueil")
+	verifier(not scene.son.moteur.playing, "Pas de boucle moteur au démarrage")
 	await _garage(scene)
+	scene.jeu_libre()
+	scene.son.pauser(false)
+	verifier(scene.son.moteur.playing, "Moteur démarré en jeu libre")
+	scene.ouvrir_accueil()
+	verifier(not scene.son.moteur.playing, "Arrêt du moteur au retour à l'accueil")
 	scene.jeu_libre()
 	scene.reglages.reinitialiser_tout()
 	scene.reglages.appliquer_input_map()

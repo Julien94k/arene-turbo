@@ -1,0 +1,39 @@
+name: Tests Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  godot:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Importer le jeu et vérifier l’arène et les bots
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          $zip = Join-Path $env:RUNNER_TEMP 'godot.zip'
+          Invoke-WebRequest "$base/Godot_v4.7.2-stable_win64.exe.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953') {
+            throw 'Empreinte de Godot incorrecte'
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          $godot = Join-Path $env:RUNNER_TEMP 'Godot_v4.7.2-stable_win64_console.exe'
+          & $godot --headless --path . --import
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($nom in 'test_arene','test_bots') {
+            $log = & $godot --headless --path . --script "res://tests/$nom.gd" 2>&1
+            $log
+            if ($LASTEXITCODE -or ($log -match 'ERROR:|SCRIPT ERROR') -or !($log -match 'Fin des tests .*erreurs = 0')) {
+              throw "Échec de $nom"
+            }
+          }

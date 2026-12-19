@@ -4,6 +4,7 @@ config_version=5
 [application]
 
 config/name="L'Arène Turbo"
+config/version="0.1.0"
 config/description="Voitures à turbo contre ballon géant : jeu libre et matchs contre des bots, physique à 120 Hz."
 run/main_scene="res://arene/arene.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")

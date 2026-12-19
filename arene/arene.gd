@@ -104,6 +104,8 @@ func _ready() -> void:
 	actualiser_divers()
 	decor.habiller(reglages.garage)
 	ouvrir_accueil()
+	if "--test-export" in OS.get_cmdline_user_args():
+		preload("res://arene/verification_export.gd").verifier.call_deferred(self)
 
 
 func _exit_tree() -> void:
@@ -151,6 +153,7 @@ func _recaler() -> void:
 
 ## Menu principal et garage : la voiture pose sur la pelouse, la partie en cours s'arrête.
 func ouvrir_accueil() -> void:
+	son.arreter()
 	if partie:
 		partie.quitter()
 	partie = null

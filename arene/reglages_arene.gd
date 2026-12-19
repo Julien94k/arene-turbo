@@ -252,31 +252,66 @@ func charger() -> void:
 	var d: Variant = JSON.parse_string(texte)
 	if not (d is Dictionary):
 		return
-	if d.has("camera") and d["camera"] is Dictionary:
-		for k in CAMERA_DEFAUT:
-			if d["camera"].has(k):
-				camera[k] = d["camera"][k]
-	if d.has("commandes") and d["commandes"] is Dictionary:
-		for k in COMMANDES_DEFAUT:
-			if d["commandes"].has(k):
-				commandes[k] = d["commandes"][k]
-	if d.has("divers") and d["divers"] is Dictionary:
-		for k in DIVERS_DEFAUT:
-			if d["divers"].has(k):
-				divers[k] = d["divers"][k]
+	_restaurer(d)
+
+
+## Une valeur abîmée ne doit pas faire perdre les autres préférences.
+func _restaurer(d: Dictionary) -> void:
+	_restaurer_options(camera, d.get("camera"))
+	_restaurer_options(commandes, d.get("commandes"))
+	_restaurer_options(divers, d.get("divers"))
 	if d.get("garage") is Dictionary:
 		garage = Garage.valider(d["garage"])
 	if d.has("liaisons") and d["liaisons"] is Dictionary:
-		var def := liaisons_defaut()
-		for nom in def:
+		for nom in liaisons:
 			if nom == "pause":
 				continue
 			if d["liaisons"].has(nom) and d["liaisons"][nom] is Dictionary:
 				var entree: Dictionary = d["liaisons"][nom]
 				for colonne in ["clavier", "manette"]:
-					if entree.has(colonne) and entree[colonne] is Array:
-						liaisons[nom][colonne] = entree[colonne].duplicate(true)
+					var liste: Variant = entree.get(colonne)
+					# Un tableau vide signifie que le joueur a supprimé la touche.
+					if liste is Array and liste.all(_liaison_valide.bind(colonne)):
+						liaisons[nom][colonne] = liste.map(_normaliser_liaison)
 	_borner()
+
+
+static func _restaurer_options(options: Dictionary, valeurs: Variant) -> void:
+	if valeurs is Dictionary:
+		for cle in options:
+			var v: Variant = valeurs.get(cle)
+			if options[cle] is bool:
+				if v is bool:
+					options[cle] = v
+			elif (v is float or v is int) and is_finite(v):
+				options[cle] = float(v)
+
+
+static func _indice(v: Variant, minimum: int, maximum: int) -> bool:
+	return (v is float or v is int) and v >= minimum and v <= maximum and v == int(v)
+
+
+## Les codes entiers des touches, boutons et axes sont lus comme des flottants en JSON.
+static func _normaliser_liaison(b: Dictionary) -> Dictionary:
+	match b.t:
+		"key": return {"t": b.t, "c": int(b.c)}
+		"joy_axis": return {"t": b.t, "a": int(b.a), "s": float(b.s)}
+		_: return {"t": b.t, "b": int(b.b)}
+
+
+static func _liaison_valide(b: Variant, colonne: String) -> bool:
+	if not b is Dictionary:
+		return false
+	match b.get("t"):
+		"key":
+			return colonne == "clavier" and _indice(b.get("c"), 1, KEY_CODE_MASK) and b.c != KEY_ESCAPE
+		"mouse":
+			return colonne == "clavier" and _indice(b.get("b"), 1, MOUSE_BUTTON_XBUTTON2)
+		"joy_btn":
+			return colonne == "manette" and _indice(b.get("b"), 0, JOY_BUTTON_MAX - 1) and b.b != JOY_BUTTON_START
+		"joy_axis":
+			return colonne == "manette" and _indice(b.get("a"), 0, JOY_AXIS_MAX - 1) and b.get("s") in [-1.0, 1.0]
+	return false
 
 
 func sauvegarder() -> void:

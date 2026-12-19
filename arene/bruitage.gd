@@ -23,6 +23,7 @@ var _lache: AudioStreamPlayer
 var _derapage: AudioStreamPlayer
 var _vent: AudioStreamPlayer
 var _boucles: Array[AudioStreamPlayer] = []
+var _en_pause := true
 var _coups: Array[AudioStreamPlayer] = []
 var _sons := {}
 var _tour := 0
@@ -37,7 +38,7 @@ var _rafale := 0.0 # bouffée au passage supersonique
 
 
 func _ready() -> void:
-	# Bus propre à la scène, pour régler le son du jeu sans toucher aux volumes de l'histoire.
+	# Bus propre à la scène, indépendant des sons des menus.
 	if AudioServer.get_bus_index(BUS) < 0:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
@@ -65,8 +66,23 @@ func regler_volume(ratio: float) -> void:
 
 
 func pauser(actif: bool) -> void:
-	for piste in _boucles + _coups:
+	if actif == _en_pause:
+		return
+	_en_pause = actif
+	for piste in _boucles:
+		if not actif and not piste.playing:
+			piste.play()
 		piste.stream_paused = actif
+	for piste in _coups:
+		piste.stream_paused = actif
+
+
+## Le garage peut rester ouvert longtemps. Libérer les lectures en pause.
+func arreter() -> void:
+	_en_pause = true
+	for piste in _boucles + _coups:
+		piste.stream_paused = false
+		piste.stop()
 
 
 ## Remise en place : le moteur repart du ralenti et les bruits en cours s'arrêtent.
@@ -93,7 +109,6 @@ func _boucle(nom: String) -> AudioStreamPlayer:
 	onde.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	onde.loop_end = roundi(onde.get_length() * onde.mix_rate)
 	var piste := _piste(onde, MUET)
-	piste.play()
 	_boucles.append(piste)
 	return piste
 

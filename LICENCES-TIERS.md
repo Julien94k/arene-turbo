@@ -14,7 +14,9 @@ Le code et les ressources produits pour ce projet sont sous licence MIT ([LICENS
 | [ByteBotpack](https://github.com/SubparN0va/ByteBotpack), réseaux Kilobyte et Megabyte | SubparNova | [MIT](licences/LICENCE-ByteBotpack.txt) | `arene/bots/*.bin`, et `turbo/bots.hpp` pour les observations, les actions et les niveaux | poids convertis en float16, calcul réécrit en C++ |
 | [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | The Chakra Petch Project Authors | [SIL OFL 1.1](licences/OFL-ChakraPetch.txt) | `polices/` | aucune |
 
-[Godot Engine](https://godotengine.org) (MIT) fait tourner le jeu et n'est pas inclus dans le dépôt.
+[Godot Engine](https://godotengine.org) (MIT) fait tourner le jeu. Les distributions Windows incluent le moteur,
+sa licence et les notices de ses dépendances dans `licences/Godot-LICENSE.txt` et `licences/Godot-COPYRIGHT.txt`.
+L'installateur utilise [NSIS](https://nsis.sourceforge.io/) 3.11 avec zlib (voir `licences/NSIS.txt`).
 
 ## Ce que la licence MIT de ce dépôt ne couvre pas
 

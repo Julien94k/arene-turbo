@@ -1,7 +1,10 @@
 # L'Arène Turbo
 
-Des voitures à turbo, un ballon géant et deux cages. Un jeu de fan inspiré de Rocket League, fait avec Godot 4.7 :
-jeu libre, matchs contre des bots et garage.
+**[Télécharger pour Windows x64 (.exe)](https://github.com/Julien94k/arene-turbo/releases/latest/download/Arene-Turbo-Setup-x64.exe)** · [Version portable (.zip)](https://github.com/Julien94k/arene-turbo/releases/latest/download/Arene-Turbo-Portable-x64.zip) · [Notes de version](https://github.com/Julien94k/arene-turbo/releases/latest)
+
+Des voitures à turbo, un ballon géant et deux cages. Entraîne-toi en jeu libre, personnalise ta voiture au garage
+ou affronte les bots en 1 contre 1, 2 contre 2 ou 3 contre 3. Ce jeu de fan gratuit inspiré de Rocket League
+se joue hors ligne, au clavier ou à la manette.
 
 *A fan-made car-football game built with Godot 4.7: 120 Hz physics, neural-network bots, free play and a garage.
 Unofficial, not affiliated with Psyonix or Epic Games. Code and docs are in French.*
@@ -21,7 +24,14 @@ Unofficial, not affiliated with Psyonix or Epic Games. Code and docs are in Fren
 
 ## Jouer
 
-Windows x64, avec une carte graphique compatible OpenGL 3.3.
+Windows x64, avec une carte graphique compatible OpenGL 3.3. Godot et les bots sont inclus dans les deux versions.
+
+- **Installation** — Ouvrir `Arene-Turbo-Setup-x64.exe`, choisir le dossier puis lancer le jeu depuis le menu Démarrer.
+- **Version portable** — Extraire tout le ZIP et ouvrir `Arene-Turbo.exe`. Garder `turbo.dll` à côté du jeu.
+
+Les exécutables ne sont pas signés. Les [empreintes SHA-256](https://github.com/Julien94k/arene-turbo/releases/latest/download/SHA256SUMS.txt) permettent de vérifier les téléchargements.
+
+## Lancer depuis les sources
 
 1. Télécharger [Godot 4.7](https://godotengine.org/download) (version standard) et mettre l'exécutable dans un dossier
    `godot/` à la racine du projet.
@@ -29,6 +39,8 @@ Windows x64, avec une carte graphique compatible OpenGL 3.3.
 
 On peut aussi ouvrir `project.godot` dans l'éditeur et appuyer sur F5. Sous Linux, il faut d'abord
 [compiler la bibliothèque](turbo/README.md), puis lancer `./jouer.sh`. Cette cible n'a pas été testée.
+
+Pour fabriquer les deux versions Windows, voir le [guide d’export](docs/technique.md#export-windows-x64).
 
 ## Commandes
 

@@ -1,6 +1,5 @@
 .godot/
 override.cfg
-export_presets.cfg
 /godot/
 /captures/
 /build/

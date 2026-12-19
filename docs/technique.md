@@ -11,7 +11,30 @@
 - `garage.gd` liste les stickers et les turbos. Pour ajouter un sticker : un motif dans `stickers.gdshaderinc` et sa ligne
   au même rang dans `STICKERS`.
 
-Un export du jeu doit inclure `*.bin`, la bibliothèque et son descripteur `.gdextension`.
+## Export Windows x64
+
+Depuis la racine du dépôt, sous Windows avec PowerShell, `curl.exe`, `tar.exe` et Godot standard 4.7.2 :
+
+```powershell
+.\outils\exporter_windows.ps1 -Godot .\godot\Godot_v4.7.2-stable_win64_console.exe
+```
+
+Le script télécharge les modèles d’export officiels (environ 1,3 Go au premier lancement), NSIS et les notices
+de Godot. Il vérifie leurs empreintes SHA-256, importe le projet, lance les deux suites de tests avec un profil
+isolé, puis fabrique dans `build/` l’installateur, le ZIP portable et `SHA256SUMS.txt`. La version vient de
+`config/version` dans `project.godot`. Les fichiers publiés sont des exécutables Windows x64 non signés.
+
+Le profil `Windows x64` de `export_presets.cfg` intègre le paquet de données et les deux réseaux `arene/bots/*.bin`
+dans le jeu. Godot détecte `turbo/bin/turbo.gdextension` à l’import et copie `turbo.dll` à côté de l’exécutable.
+Conserver ce dossier visible pour Godot. Les licences accompagnent les deux distributions.
+
+Le script vérifie aussi le jeu exporté avec `Arene-Turbo.exe --headless -- --test-export` avant l’empaquetage.
+Ce parcours ouvre le jeu libre, lance un match à six voitures, puis revient à l’accueil. Sans `--headless`,
+il enregistre une capture dans `user://match-export.png`. Les tests des sources tournent aussi sur GitHub Actions
+à chaque envoi sur `main` et à chaque proposition de modification.
+
+Avant publication, tester le démarrage hors du projet. L’option
+`/S /PORTABLE /D=C:\chemin\vide` de l’installateur extrait les fichiers sans créer de raccourci ni de clé de registre.
 
 ## Terrain et engagements
 
