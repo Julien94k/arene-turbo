@@ -347,6 +347,7 @@ func _commandes() -> void:
 	_suivi_replays(scene)
 	_reglages_camera(scene)
 	_frequences_camera(scene)
+	_lois_mesurees(scene)
 	_receptions(scene)
 	_bascules_camera(scene)
 	_souffles(scene)
@@ -532,8 +533,10 @@ func _reglages_camera(scene: Node) -> void:
 		passages += int(scene._franchissement > precedent)
 	var largeur_max := _largeur_projetee(scene)
 	verifier(absf(largeur_max - 0.067) < 0.003, "Largeur visible à 23 m/s %.2f %%" % (100 * largeur_max))
-	verifier(largeur_max > 0.60 * largeur_depart and largeur_max < 0.66 * largeur_depart and
-		is_equal_approx(fov_depart, scene.camera.fov), "Largeur projetée à pleine vitesse %.1f %% du départ, FOV fixe" % (100 * largeur_max / largeur_depart))
+	verifier(largeur_max > 0.60 * largeur_depart and largeur_max < 0.66 * largeur_depart,
+		"Largeur projetée à pleine vitesse %.1f %% du départ" % (100 * largeur_max / largeur_depart))
+	var zoom := tan(deg_to_rad(fov_depart * 0.5)) / tan(deg_to_rad(scene.camera.fov * 0.5))
+	verifier(absf(zoom - 0.895) < 0.003, "Champ élargi en supersonique, image réduite à %.1f %%" % (100 * zoom))
 	verifier(scene.decor._sillage._bouffees.size() > 8, "Panache actif pendant la poussée")
 	verifier(passages == 1 and scene._franchissement == 0.0, "Impulsion unique au passage en supersonique (%d, reste %.3f s)" % [passages, scene._franchissement])
 	for i in 18:
@@ -548,7 +551,7 @@ func _reglages_camera(scene: Node) -> void:
 	scene.reglages.camera["rigidite"] = 1.0
 	scene._afficher(0.0)
 	var dist_rigide: float = scene.camera.position.distance_to(scene.sim.position)
-	verifier(dist_souple - dist_rigide > 1.98 and dist_souple - dist_rigide < 2.12, "Rigidité : recul borné (souple %.2f > rigide %.2f)" % [dist_souple, dist_rigide])
+	verifier(dist_souple - dist_rigide > 1.42 and dist_souple - dist_rigide < 1.60, "Rigidité : recul borné (souple %.2f > rigide %.2f)" % [dist_souple, dist_rigide])
 
 	# Caméra ballon : centre bien un ballon en hauteur tout en gardant la voiture cadrée.
 	scene.reglages.reinitialiser_camera()
@@ -631,10 +634,67 @@ func _frequences_camera(scene: Node) -> void:
 		dispersion = maxf(dispersion, reference.distance_to(scene.camera.position))
 	Input.action_release("arene_boost")
 	# L’œil retenu par le sol se rapproche vite de la voiture, comme dans la vidéo.
-	verifier(dispersion < 0.01 and rayon < 6.0 and tangage < 3.1,
+	verifier(dispersion < 0.01 and rayon < 7.5 and tangage < 3.1,
 		"Caméra de 30 à 240 Hz, écart final %.4f m, rayon %.2f m/s, tangage %.2f rad/s" % [dispersion, rayon, tangage])
 	scene.reglages.reinitialiser_tout()
 	scene._replacer()
+
+
+# Lois mesurées sur les vidéos de Rocket League (docs/camera.md).
+func _lois_mesurees(scene: Node) -> void:
+	scene.reglages.appliquer_prereglage_camera("auteur")
+	scene.reglages.camera.secousses = false
+	# Ni le turbo ni la frappe n'ajoutent de mouvement propre à la caméra.
+	for suivi in [true, false]:
+		scene.suivi = suivi
+		var vues: Array[Transform3D] = []
+		for turbo in [false, true]:
+			scene._replacer()
+			scene.sim.vitesse = Vector3(0, 0, -10)
+			scene._recaler()
+			for i in 20:
+				scene.sim.turbo = turbo
+				if turbo and i == 5:
+					scene.sim.impact = 24.0
+					scene.sim.touche.emit(0)
+				scene._afficher(Sim.PAS)
+			vues.append(scene.camera.transform)
+		verifier(vues[0].is_equal_approx(vues[1]), "Turbo et frappe sans à-coup de caméra, vue ballon %s" % suivi)
+	# Saut : la voiture monte dans l'image au décollage, puis y plonge à la réception.
+	scene.suivi = false
+	scene._replacer()
+	var repos := _hauteur_ecran(scene)
+	var haut := repos
+	var bas := repos
+	var saut := 0.0
+	var prec := repos
+	for i in 260:
+		scene.sim.avancer(0, 0, 0, 0, i == 0, i < 24, false, false)
+		scene._afficher(Sim.PAS)
+		var y := _hauteur_ecran(scene)
+		haut = minf(haut, y)
+		bas = maxf(bas, y)
+		saut = maxf(saut, absf(y - prec))
+		prec = y
+	verifier(repos - haut > 0.02 and bas - repos > 0.02, "Saut, la voiture monte de %.1f %% puis plonge de %.1f %%" % [100*(repos-haut), 100*(bas-repos)])
+	verifier(saut < 0.02 and absf(prec - repos) < 0.005, "Saut sans saccade, %.2f %% par image au plus" % (100*saut))
+	# Virage : la voiture se décale vers l'extérieur, d'autant de chaque côté.
+	var decalages: Array[float] = []
+	for sens in [-1.0, 1.0]:
+		scene._replacer()
+		for i in 150:
+			scene.sim.avancer(1, sens, 0, 0, false, false, false, false)
+			scene._afficher(Sim.PAS)
+		var tourne: float = scene.sim.axes.y.dot(Vector3.UP) * sens
+		decalages.append((scene.camera.unproject_position(scene.sim.position).x / scene.get_viewport().get_visible_rect().size.x - 0.5) * signf(tourne))
+	verifier(absf(decalages[0] + decalages[1]) > 0.0 and absf(decalages[0]) > 0.005 and absf(absf(decalages[0]) - absf(decalages[1])) < 0.004,
+		"Virages, décalage de %.1f %% et %.1f %% de la largeur" % [100*decalages[0], 100*decalages[1]])
+	scene._replacer()
+	scene.reglages.reinitialiser_tout()
+
+
+func _hauteur_ecran(scene: Node) -> float:
+	return scene.camera.unproject_position(scene.sim.position).y / scene.get_viewport().get_visible_rect().size.y
 
 
 func _souffles(scene: Node) -> void:
@@ -758,19 +818,26 @@ func _receptions(scene: Node) -> void:
 			scene._afficher(0.0)
 			var vy := 0.0
 			var pic := 0.0
+			var vy_auto := 0.0
+			var pic_auto := 0.0
 			var cadre := true
 			for i in 2 * hz:
 				var avant: float = scene.camera.position.y
+				var avant_auto: float = scene.decor.auto.position.y
 				scene._process(1.0 / hz)
 				var vitesse: float = (scene.camera.position.y - avant) * hz
+				var vitesse_auto: float = (scene.decor.auto.position.y - avant_auto) * hz
 				if i >= hz:
 					pic = maxf(pic, absf(vitesse - vy) * hz)
+					pic_auto = maxf(pic_auto, absf(vitesse_auto - vy_auto) * hz)
 				vy = vitesse
+				vy_auto = vitesse_auto
 				cadre = cadre and scene.camera.is_position_in_frustum(scene.decor.auto.position)
 			var fin: float = scene.camera.position.y
 			scene._afficher(0.0)
-			verifier(cadre and scene.sim.au_sol and pic < 300.0 and absf(fin - scene.camera.position.y) < 0.002,
-				"Réception %d Hz, ballon %s, pic %.1f m/s², cadre %s" % [hz, ballon, pic, cadre])
+			# Dans Rocket League, la caméra suit la voiture sans amorti : elle ne doit rien y ajouter.
+			verifier(cadre and scene.sim.au_sol and pic < 1.15 * pic_auto + 20.0 and absf(fin - scene.camera.position.y) < 0.002,
+				"Réception %d Hz, ballon %s, pic %.1f m/s² (voiture %.1f), cadre %s" % [hz, ballon, pic, pic_auto, cadre])
 	scene.suivi = false
 	scene._replacer()
 	var vitesse_cap := 0.0
