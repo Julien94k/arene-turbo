@@ -18,10 +18,8 @@ enum { METAL, LUMIERE, BANNIERE, ABORDS }
 var parois := ShaderMaterial.new()
 var filet := ShaderMaterial.new()
 var piste := ShaderMaterial.new()
-var dalles := ShaderMaterial.new()
-var halo := ShaderMaterial.new()
 var feuilles := ShaderMaterial.new()
-var spheres := {}
+var recharges := preload("res://arene/recharges.gd").new()
 var ombres := preload("res://arene/ombres.gd").new()
 var _masquer := false
 var _lots := SurfaceTool.new()
@@ -605,106 +603,11 @@ func _plantations() -> MultiMeshInstance3D:
 	return objet
 
 
-# --- Dalles de turbo ----------------------------------------------------------
+# --- Recharges de turbo -------------------------------------------------------
 
-## Socles en relief, cœurs ambrés et voiles. Le numéro en UV2 reprend l'ordre du moteur.
 func installer_dalles(points: PackedVector3Array) -> void:
-	var orbe := SphereMesh.new()
-	orbe.radius = 0.36
-	orbe.height = 0.72
-	orbe.radial_segments = 32
-	orbe.rings = 16
-	orbe.material = ShaderMaterial.new()
-	orbe.material.shader = preload("res://arene/orbe.gdshader")
-	_lots.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_genre(METAL)
-	for i in points.size():
-		_repere = Transform3D(Basis.IDENTITY, Vector3(points[i].x, 0, points[i].z))
-		if points[i].y > 0:
-			var sphere := MeshInstance3D.new()
-			sphere.mesh = orbe
-			sphere.position = points[i]
-			spheres[i] = sphere
-			add_child(sphere)
-			_socle_sphere()
-		else:
-			_socle_dalle()
-	_fin(parois)
-	_repere = Transform3D.IDENTITY
-	_lots.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in points.size():
-		var grande := points[i].y > 0
-		var r := 0.40 if grande else 0.36
-		var h := 0.30 if grande else 0.105
-		_lots.set_uv2(Vector2(i, float(grande)))
-		for uv: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.DOWN]:
-			_lots.set_uv(uv)
-			_lots.add_vertex(Vector3(points[i].x + (uv.x*2-1)*r, h, points[i].z + (uv.y*2-1)*r))
-	dalles.shader = preload("res://arene/dalles.gdshader")
-	_fin(dalles)
-	_lots.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in points.size():
-		if points[i].y > 0:
-			continue
-		_lots.set_uv2(Vector2(i, 0))
-		for j in 20:
-			for q: Vector2 in [Vector2(0,1), Vector2(1,1), Vector2(1,0), Vector2(0,1), Vector2(1,0), Vector2(0,0)]:
-				var a := TAU * (j + q.x) / 20
-				_lots.set_uv(Vector2((j + q.x) / 20, q.y))
-				_lots.add_vertex(Vector3(points[i].x + cos(a)*0.46, 0.07 + 0.30*(1-q.y), points[i].z + sin(a)*0.46))
-	halo.shader = preload("res://arene/halo.gdshader")
-	_fin(halo)
-
-
-func _plaque(contour: PackedVector2Array, haut: float, couleur: Color) -> void:
-	var centre := Vector2.ZERO
-	for p in contour:
-		centre += p / contour.size()
-	for i in contour.size():
-		var a := contour[i-1]
-		var b := contour[i]
-		_quad(Vector3(a.x,0,a.y), Vector3(b.x,0,b.y), Vector3(b.x,haut,b.y), Vector3(a.x,haut,a.y), couleur)
-		_lots.set_normal(Vector3.UP)
-		for p: Vector2 in [centre, a, b]:
-			_lots.add_vertex(_repere * Vector3(p.x, haut, p.y))
-
-
-## Petite dalle : couronne blanche étirée en quatre ailettes, semelle noire.
-func _socle_dalle() -> void:
-	var noir := Color(0.05, 0.06, 0.08, 0.2)
-	var bord := PackedVector2Array()
-	for i in 72:
-		var a := TAU * i / 72
-		var pointe := maxf(0.0, 1.0 - absf(absf(sin(a)) - 0.86) / 0.17)
-		bord.append(Vector2(cos(a)*0.49, sin(a)*(0.50 + 0.30*pointe)))
-	_plaque(bord, 0.045, noir)
-	for i in 72:
-		var a := bord[i-1] * 0.965
-		var b := bord[i] * 0.965
-		var c := a.normalized()
-		var d := b.normalized()
-		var teinte := Color(0.90, 0.96, 0.97, 0.55) if a.length() < 0.56 or i % 18 > 8 else Color(0.48, 0.68, 0.76, 0.6)
-		_quad(Vector3(a.x,0.05,a.y), Vector3(b.x,0.05,b.y), Vector3(d.x*0.38,0.10,d.y*0.38), Vector3(c.x*0.38,0.10,c.y*0.38), teinte)
-		_quad(Vector3(c.x*0.455,0.092,c.y*0.455), Vector3(d.x*0.455,0.092,d.y*0.455), Vector3(d.x*0.425,0.098,d.y*0.425), Vector3(c.x*0.425,0.098,c.y*0.425), noir)
-
-
-## Grande dalle : trépied doré et sombre sous la sphère.
-func _socle_sphere() -> void:
-	var noir := Color(0.09, 0.10, 0.12, 0.4)
-	var origine := _repere
-	for i in 3:
-		_repere = origine * Transform3D(Basis(Vector3.UP, TAU*i/3), Vector3.ZERO)
-		_plaque(PackedVector2Array([Vector2(-0.30,0.25), Vector2(0.30,0.25), Vector2(0.20,0.98), Vector2(0.34,1.22),
-				Vector2(0,1.08), Vector2(-0.34,1.22), Vector2(-0.20,0.98)]), 0.10, noir)
-		_quad(Vector3(-0.20,0.27,0.36), Vector3(0.20,0.27,0.36), Vector3(0.12,0.12,1.02), Vector3(-0.12,0.12,1.02), Color(0.80, 0.62, 0.30, 0.8))
-		for s: float in [-1.0, 1.0]:
-			_quad(Vector3(0.20*s,0.27,0.36), Vector3(0.12*s,0.12,1.02), Vector3(0.17*s,0.08,1.02), Vector3(0.29*s,0.08,0.36), CHROME)
-		_genre(LUMIERE)
-		_bloc(Vector3(0, 0.13, 1.03), Vector3(0.22, 0.05, 0.05), Color(1.0, 0.62, 0.18))
-		_genre(METAL)
-	_repere = origine
-	_barre(Vector3.ZERO, Vector3.UP*0.22, 0.52, noir, 20)
-	_barre(Vector3.UP*0.22, Vector3.UP*0.285, 0.46, CHROME, 20)
+	add_child(recharges)
+	recharges.installer(points, parois)
 
 
 ## Ouvre le décor entre l'œil et la voiture quand la caméra passe derrière un mur.

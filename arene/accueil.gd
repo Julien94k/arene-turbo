@@ -651,7 +651,7 @@ func _dessiner_fiche(ci: CanvasItem) -> void:
 		"turbo":
 			nom = Garage.TURBOS[_choix][0]
 			famille = "Accélération turbo"
-			texte = "Colore les flammes, leur lueur au sol et les traînées des roues."
+			texte = "Colore les feux arrière, les flammes et les traînées des roues."
 		"peinture":
 			var premier := _choix < Garage.COLONNES * Garage.RANGS
 			nom = "Couleur principale" if premier else "Couleur d'accent"

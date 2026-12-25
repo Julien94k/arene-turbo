@@ -4,7 +4,7 @@
 
 - `arene/arene.gd` relie les entrées, la caméra, la simulation et les menus.
 - `simulation.gd` fait avancer la physique par pas fixes de 1/120 s. Le rendu interpole entre les deux derniers pas.
-- `terrain.gd` construit les collisions et le maillage du terrain, `parc.gd` le stade, `decor.gd` la voiture et le ballon.
+- `terrain.gd` construit les collisions et le maillage du terrain, `parc.gd` le stade, `recharges.gd` les recharges de turbo, `decor.gd` la voiture et le ballon.
 - `partie.gd` contient les règles d'un match, `vehicule.gd` une voiture de bot, `affichage_partie.gd` le score et les noms.
 - `accueil.gd`, `menu_arene.gd` et `traits.gd` dessinent les menus au format 1920 × 1080, réduit à la base de 576 × 324.
 - `reglages_arene.gd` sauvegarde les réglages, les touches et le garage dans `user://arene_reglages.json`.
@@ -64,6 +64,8 @@ Chaque engagement démarre à 33,3 de turbo et réactive toutes les dalles.
 |---|---:|---|---:|
 | Petite dalle | 28 | +12, plafonné à 100 | 4 s |
 | Sphère sur grande dalle | 6 | Plein à 100 | 10 s |
+
+Une dalle prise reste éteinte jusqu’à son retour. Son apparence et ses éclats sont décrits dans [Recharges](#recharges).
 
 ## Bots
 
@@ -126,13 +128,97 @@ durées ont été mesurés sur un entraînement libre filmé. **Aucun extrait n'
 |---|---|
 | Moteur | 17 Hz au ralenti, bond à 37 Hz en une demi-seconde, puis quatre vitesses entre 40 et 50 Hz. Creux de 4 dB et 0,18 s à chaque passage |
 | Turbo | claquement de 1 à 4 kHz, grave qui plonge de 270 à 50 Hz en 70 ms, puis souffle plus faible que le moteur |
-| Frappe | claquement de 15 ms, plongeon de 310 à 49 Hz, puis « boum » de 70 à 150 ms selon la force |
+| Frappe | claquement de 15 ms, plongeon de 250 à 50 Hz, 80 ms en tout, presque sans effet de la force ([impacts](#impacts)) |
 | Saut, double saut, flip | souffle haché coupé net à 0,16 s ; coup sourd ; souffle de 0,5 s qui s’assourdit |
 | Réception | deux appuis à 60 ms d’écart, puis la caisse à 46 Hz |
 | Flip reset | deux éclats de 1 à 7 kHz à 135 ms d’écart |
 | Supersonique | grondement de 50 à 100 Hz pendant 0,4 s au passage, puis vent au-dessus de 1 kHz |
 
 Le rebond du ballon et le ramassage des recharges, absents de la vidéo, sont inventés.
+
+### Impacts
+
+But : les mêmes impacts que Rocket League, pas des impacts plus forts. Image mesurée sur les contacts du match
+du 18 décembre, dont le replay donne la force exacte (0,8 à 27 m/s donnés au ballon). Son mesuré sur douze contacts de
+l’entraînement du 19 décembre (force estimée à l’image, à 2 m/s près), la vidéo du match étant muette.
+
+**Un contact fait presque la même chose quelle que soit sa force.** C’est la vitesse du ballon qui montre la puissance.
+
+| | Rocket League | Avant | Maintenant |
+|---|---|---|---|
+| Volume, de la touche au tir | 0,13 dB par m/s, 2 dB d’écart au hasard | 9 dB de montée, « boum » deux fois trop long | la loi mesurée |
+| Écart du timbre, par bande et tranche (touche / frappe / tir) | | 3,5 / 3,3 / 5,0 dB | 1,3 / 1,8 / 2,5 dB |
+| Lueur : force à 0, 33, 67, 100 ms | 81, 95, 33, 14 | étoile qui grossit avec la force | 97, 81, 26, 19 |
+| Lueur : diamètre à mi-hauteur | 34, 25, 24, 21 cm | 16 à 78 cm | 33, 25, 24, 22 cm |
+| Touches marquées en dribble | 2,6 à 4,6 par seconde, jamais à moins de 0,16 s | muettes sous 0,65 m/s | 4 par seconde, 0,15 s au moins |
+
+- **Braise** (`sillage.gd`, `frapper`). Boule floue de l’orange au rouge, éteinte en 0,13 s. Elle avance avec la voiture (4 cm d’écart
+  médian, contre 33 cm si elle restait sur place). Seize étincelles de 5 cm, une moitié avec la voiture, l’autre sur place.
+  Le ballon ne s’illumine plus.
+- **Toc** (`outils/construire_sons_arene.py`, `FRAPPES`, et `bruitage.gd`, `frapper`). Trois variantes par genre. Le moteur baisse de 5 dB
+  derrière une frappe de plus de 5 m/s environ, pas derrière une touche.
+- **Touches marquées** (`simulation.gd`, `_marquer`). Seuil de 0,3 m/s et délai de 18 pas par voiture. Au-dessus de 3 m/s, une frappe
+  marque toujours. Cette exception est un choix, la vidéo ne la montre pas.
+
+**Limites.** Deux contacts seulement au-dessus de 20 m/s avec un son net, tous deux en flip : le souffle du flip s’y mélange. Nombre et
+vitesse des étincelles sont réglés sur les images agrandies, pas mesurés un par un. Les vibrations de la manette ne se voient pas
+sur une vidéo, elles n’ont pas changé. Le rebond du ballon sur le décor garde son son inventé.
+
+## Turbo, vent et sauts
+
+Relevés sur un match et un entraînement filmés le 18 décembre, recoupés avec la vidéo du 19. Nos images sont rendues aux mêmes instants, avec la même caméra.
+
+| | Rocket League | Avant | Maintenant |
+|---|---|---|---|
+| Départ du turbo | les deux feux extérieurs, à 20 cm de l’axe | tubes intérieurs, à 12,7 cm | 20 cm |
+| Lueur du turbo sur la pelouse | aucune | tache verte | aucune |
+| Clarté des filets de vent d’un flip | 9 à 23 niveaux, en moyenne 15, constante | 60 à 71 près de la voiture | 10 à 16, constante |
+| Dôme du saut, couleur médiane | (153, 100, 61) | sphère orange vif | (151, 94, 55) |
+| Boule du flip, couleur médiane | (188, 86, 55) | flamme | (189, 91, 46) |
+
+- **Turbo**. Un dard de 16 à 36 cm sort de chaque feu. Les bouffées n’apparaissent qu’après 0,1 s, puis restent en place une
+  seconde. Leur forme vient de `volutes.png`, fabriquée par `outils/construire_volutes.py` (huit volutes, aucune image copiée).
+- **Accélérateur seul**. Feux et bouts d’échappement allumés, petites bouffées accrochées jusqu’à 40 cm derrière la voiture, aucune traînée.
+- **Flammèches** roses et blanches dans les tubes intérieurs, sur 30 % des images de la vidéo, avec ou sans turbo.
+  Leur déclencheur n’a pas été trouvé : elles sont tirées au hasard à la même fréquence.
+- **Saut du sol**. Dôme saumon de 1,3 m sous la caisse pendant une image de 33 ms, puis l’air se plie jusqu’à 0,15 s. Pas de fumée.
+- **Flip et double saut**. Boule orange de 50 cm pendant deux images au plus, puis nuage brun laissé sur place 0,3 à 0,5 s.
+- **Supersonique**. Traits de roue et d’air au sol seulement : aucun sur les neuf passages en vol regardés dans le match.
+
+**Limites.** Le bord des bouffées reste plus net que sur la vidéo (compression et flou de mouvement en expliquent une part).
+Les cadences des bouffées accrochées et des flammèches sont réglées pour retrouver leur fréquence à l’image, pas mesurées une par une.
+Coût du sillage au turbo, en flip et en supersonique à la fois : 0,76 ms par voiture et par image contre 0,68 (banc sans affichage).
+
+## Recharges
+
+`recharges.gd` pose les 34 recharges et leurs éclats, mesurés sur 11 prises filmées dans Rocket League et rendus aux mêmes instants
+avec la même caméra.
+
+| | Rocket League | Avant | Maintenant |
+|---|---|---|---|
+| Rayon de la boule | 19,8 cm | 36 cm | 19,8 cm |
+| Boule au-dessus du sol | 80 cm, immobile | 73 cm, flottait de ± 4,5 cm | 80 cm, immobile |
+| Socle éteint | sombre jusqu’au retour | cercle de progression | sombre jusqu’au retour |
+| Prise d’une grande, surface orange à 13 / 47 / 80 ms | 3,8 / 1,4 / 0,35 m² | aucun éclat | 4,6 / 1,6 / 0,78 m² |
+| Prise d’une petite, à 13 / 47 / 80 / 113 ms | 1,57 / 0,99 / 0,61 / 0,21 m² | aucun éclat | 1,38 / 1,19 / 0,64 / 0,04 m² |
+| Chiffre de la jauge, image par image de 33 ms | 30, 51, 68, 77, 83, 87 | saut immédiat | 30, 53, 68, 78, 85, 90 |
+
+Les surfaces du jeu pour la grande comptent environ 0,5 m² de panneaux publicitaires orange, absents de la vidéo.
+
+- **Socles**. Trois branches, dessinées d’après des vues redressées de la pelouse. Petite : anneau de 32 cm de rayon, branches à 51 cm.
+  Grande : branches à 92 cm, dont une vise le mur ou le coin. L’anneau du cœur bat toutes les 0,52 s.
+- **Prise d’une grande**. Lueur orangée très forte pendant une image, six billes dorées qui retombent en s’affinant, fini en 0,18 s.
+- **Prise d’une petite**. Colonne jaune de 1,2 m, lueur de 0,1 s et 18 gouttes dorées jusqu’à 3 m, fini en 0,3 s.
+- **Retour**. La petite se rallume en 0,13 s. Pour la grande, des billes montent du socle et forment la boule en 0,2 s.
+- **Jauge**. L’arc blanchit puis jaunit et le chiffre grimpe en 0,3 s, seulement quand c’est la voiture du joueur qui ramasse.
+
+Tout l’état se déduit de `sim.delais` : une remise en place rallume les 34 recharges sans éclat, et les prises des bots se voient aussi.
+`recharges.gdshader` dessine les éclats, `dalles.gdshader` les cœurs et `halo.gdshader` les flammes basses.
+
+**Limites.** L’instant exact d’une prise est connu à 30 ms près. Le retour d’une grande n’a été vu qu’une fois. Les volutes de la
+colonne sont plus régulières que dans la vidéo, et les vagues des socles allumés ne sont pas calées dans le temps.
+Les sons `dalle` et `sphere` restent inventés : seize prises de vidéos avec du son ont été comparées, le bruit de prise ne ressort
+pas du moteur et des contacts. Coût : 0,02 ms de carte graphique par image pour les 34 recharges.
 
 ## Précision de la physique
 

@@ -3,7 +3,7 @@ extends Node3D
 const Sillage := preload("res://arene/sillage.gd")
 const CENTRE_CAISSE := Vector3(0, 0.20754988, -0.1387566)
 const RAYONS := [0.122, 0.137]
-const TUYERES: Array[Vector3] = [Vector3(-0.127, -0.112, 0.725), Vector3(0.127, -0.112, 0.725)]
+const TUYERES: Array[Vector3] = [Vector3(-0.203, -0.103, 0.705), Vector3(0.203, -0.103, 0.705)]
 
 var sillage := Sillage.new()
 var _roues: Array[Node3D] = []
@@ -19,6 +19,7 @@ func installer(modele: Node3D, laque: Material, couleur: Color) -> void:
 		_roues.append(copie.find_child(nom, true, false))
 	_arriere = _roues.slice(2)
 	sillage.flamme = couleur
+	sillage.filet = couleur.lerp(Color.WHITE, 0.15)
 	sillage._prechauffe = 0
 	sillage.top_level = true # dessiné dans le repère du terrain
 	add_child(sillage)
@@ -42,5 +43,5 @@ func placer(v: RefCounted, fraction: float, temps: float, delta: float) -> void:
 	if v.depart != &"":
 		sillage.propulser(v.depart)
 		v.depart = &""
-	sillage.intervalle = Sillage.INTERVALLE * (1.5 + position.distance_to(get_viewport().get_camera_3d().position) / 10.0)
+	sillage.intervalle = Sillage.INTERVALLE * (1.2 + position.distance_to(get_viewport().get_camera_3d().position) / 25.0)
 	sillage.actualiser(v, transform, TUYERES, _arriere, temps, delta, 0.0, Vector3.ZERO)

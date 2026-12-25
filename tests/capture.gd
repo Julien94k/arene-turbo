@@ -433,8 +433,8 @@ func _jeu_libre() -> void:
 	for i in 135:
 		scene.sim.avancer(1,0,0,0,false,false,true,false)
 		scene._afficher(scene.Sim.PAS)
-		if scene.decor._sillage.eclat > 0.1:
-			for j in 5:
+		if not scene.decor._sillage._braises.is_empty():
+			for j in 3:
 				scene.sim.avancer(1,0,0,0,false,false,true,false)
 				scene._afficher(scene.Sim.PAS)
 			break

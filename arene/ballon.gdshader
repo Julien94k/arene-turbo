@@ -2,7 +2,6 @@ shader_type spatial;
 #include "res://arene/soleil.gdshaderinc"
 #include "res://arene/eclat_soleil.gdshaderinc"
 // Ballon relevé sur la vidéo : six losanges alvéolés portant un feu, huit coussins clairs cousus.
-uniform float eclat;
 varying vec3 point;
 varying vec3 monde;
 
@@ -67,6 +66,4 @@ void fragment() {
 	brillance = 0.45;
 	libre = soleil_recu(ombre_fixe(monde, SOLEIL), 1.0);
 	EMISSION = couleur * 0.34 + vec3(1.0, 0.84, 0.46) * feu;
-	EMISSION += eclat * vec3(1.0, 0.60, 0.18) * (0.5 * feu + 0.45 * (1.0 - losange) * (1.0 - coussin)
-			+ 0.35 * pow(1.0 - max(0.0, dot(n, VIEW)), 2.0));
 }

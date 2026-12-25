@@ -6,8 +6,8 @@ const DOSSIER := "res://arene/sons/"
 const BUS := &"Arene"
 const NIVEAU := -5.0
 const MUET := -80.0
-const COUPS: Array[String] = ["turbo_depart", "frappe_douce_1", "frappe_douce_2", "frappe_moyenne_1", "frappe_moyenne_2",
-	"frappe_forte_1", "frappe_forte_2", "rebond", "reception", "saut", "double_saut", "flip", "reset", "passage", "dalle", "sphere"]
+const COUPS: Array[String] = ["turbo_depart", "frappe_douce_1", "frappe_douce_2", "frappe_douce_3",
+	"frappe_moyenne_1", "frappe_moyenne_2", "frappe_moyenne_3", "frappe_forte_1", "frappe_forte_2", "frappe_forte_3", "rebond", "reception", "saut", "double_saut", "flip", "reset", "passage", "dalle", "sphere"]
 ## Régime au ralenti et régime de chacune des trois boucles, en Hz.
 const RALENTI := 17.0
 const CHARGE := 45.0
@@ -137,15 +137,16 @@ func propulser(genre: StringName) -> void:
 
 
 ## force : saut de vitesse du ballon en m/s. eloignement : mètres entre la voiture du joueur et le ballon.
+## Loi mesurée sur la vidéo : 0,13 dB de plus par m/s, avec 2 dB d'écart d'une frappe à l'autre. Une touche de dribble
+## s'entend donc presque autant qu'un tir (docs/technique.md, « Impacts »).
 func frapper(force: float, eloignement := 0.0) -> void:
-	if force < 0.65:
-		return
-	_variante = 1 - _variante
-	var genre := "douce" if force < 5.0 else ("moyenne" if force < 15.0 else "forte")
-	var puissance := clampf(force / 25.0, 0.0, 1.0)
-	var db := lerpf(-4.0, 3.0, sqrt(puissance)) - 20.0 * log(1.0 + eloignement / 12.0) / log(10.0)
+	_variante = (_variante + randi_range(1, 2)) % 3
+	var genre := "douce" if force < 5.0 else ("moyenne" if force < 18.0 else "forte")
+	var repere := 1.5 if force < 5.0 else (8.5 if force < 18.0 else 27.5) # force moyenne des contacts mesurés
+	var db := 0.13 * (force - repere) + randf_range(-1.5, 1.5) - 20.0 * log(1.0 + eloignement / 12.0) / log(10.0)
 	jouer("frappe_%s_%d" % [genre, _variante + 1], db, randf_range(0.97, 1.03))
-	_creux = maxf(_creux, sqrt(puissance) / (1.0 + eloignement / 8.0))
+	# Le moteur baisse de 5 dB derrière une vraie frappe, pas derrière une touche.
+	_creux = maxf(_creux, 1.1 * smoothstep(3.5, 6.5, force) / (1.0 + eloignement / 8.0))
 
 
 func rebondir(force: float, eloignement: float) -> void:
@@ -187,7 +188,7 @@ func actualiser(sim: RefCounted, delta: float) -> void:
 	var cible: float = 0.0 if sim.demolie else (1.0 if sim.turbo else absf(sim.accelerateur))
 	_charge = move_toward(_charge, cible, delta * (18.0 if cible > _charge else 8.0))
 	_monter(sim, vitesse, delta)
-	_creux = move_toward(_creux, 0.0, delta * 4.5)
+	_creux = move_toward(_creux, 0.0, delta * 2.5)
 	var fond := MUET if sim.demolie else NIVEAU - 5.0 * _creux
 	var plein := sin(_charge * PI * 0.5)
 	var repos := cos(_charge * PI * 0.5)

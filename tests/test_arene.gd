@@ -109,9 +109,51 @@ func _dalles() -> void:
 		sim.definir_boost_infini(false)
 
 
+## Impacts mesurés sur Rocket League (docs/technique.md) : la même braise et presque le même son pour une touche et pour un tir.
+func _impacts(son: Node, sillage: Node3D) -> void:
+	var niveau := func(force: float) -> float:
+		var total := 0.0
+		for i in 60:
+			son.frapper(force)
+			total += son._coups[posmod(son._tour - 1, son._coups.size())].volume_db
+		return total / 60.0
+	son._creux = 0.0
+	verifier(absf(niveau.call(2.0) - niveau.call(8.0)) < 1.2 and niveau.call(30.0) < niveau.call(2.0) + 2.0, "Volume presque égal d'une touche à un tir")
+	son._creux = 0.0
+	son.frapper(1.0)
+	verifier(son._creux == 0.0, "Le moteur ne baisse pas derrière une simple touche")
+	son.frapper(20.0)
+	verifier(son._creux > 0.8, "Les boucles s'effacent derrière une frappe")
+	var braise := func(force: float) -> Array:
+		sillage.effacer_frappe()
+		sillage.frapper(Vector3(0, 1, 0), Vector3.UP, force, Vector3(0, 0, -10))
+		return [sillage._braises.size(), sillage._etincelles.size()]
+	var touche: Array = braise.call(0.5)
+	verifier(touche[0] == 1 and touche == braise.call(28.0), "Même braise et mêmes étincelles à 0,5 et à 28 m/s")
+	sillage._rubans.clear_surfaces()
+	sillage._dessin = false
+	for i in 9:
+		sillage._frappe(1.0 / 60.0)
+	if sillage._dessin:
+		sillage._rubans.surface_end()
+	verifier(sillage._braises.is_empty(), "La braise s'éteint en moins de 0,15 s")
+	sillage.effacer_frappe()
+
+
 func _frappe() -> void:
+	# Deux petites touches trop proches n'en marquent qu'une ; une vraie frappe marque toujours ; chaque voiture a son délai.
+	var marques := []
+	var compter := func(_p: Vector3, _n: Vector3, force: float, _elan: Vector3, place: int): marques.append([force, place])
+	sim.frappe.connect(compter)
+	for cas: Array in [[0.2, 0, 0], [1.0, 0, 0], [1.0, 5, 0], [1.0, 1, 1], [9.0, 1, 0], [1.0, sim.DELAI_TOUCHE, 0]]:
+		sim._pas += cas[1]
+		sim.impact = cas[0]
+		sim._marquer(Vector3.ZERO, Vector3.UP, Vector3.ZERO, cas[2])
+	sim.frappe.disconnect(compter)
+	sim.impact = 0.0
+	verifier(marques == [[1.0, 0], [1.0, 1], [9.0, 0], [1.0, 0]], "Seuil et délai des touches marquées : %s" % [marques])
 	var frappes := []
-	var noter := func(p: Vector3, n: Vector3, force: float):
+	var noter := func(p: Vector3, n: Vector3, force: float, _elan: Vector3, _place: int):
 		frappes.append([p, n, force, sim.ballon])
 	sim.frappe.connect(noter)
 	sim.replacer(Vector3(0,0.17,12))
@@ -341,8 +383,8 @@ func _commandes() -> void:
 	scene.reglages.appliquer_input_map()
 	scene.actualiser_commandes()
 	scene._replacer()
-	verifier(roundi(scene.sim.reserve) == 33 and scene.decor.spheres.size() == 6,
-			"Engagement à 33 et six sphères en jeu")
+	verifier(roundi(scene.sim.reserve) == 33 and scene.decor.parc.recharges.effets.size() == 34,
+			"Engagement à 33 et 34 recharges en jeu")
 	_camera(scene)
 	_suivi_replays(scene)
 	_reglages_camera(scene)
@@ -351,6 +393,7 @@ func _commandes() -> void:
 	_receptions(scene)
 	_bascules_camera(scene)
 	_souffles(scene)
+	_recharges(scene)
 	var stick := InputEventJoypadMotion.new()
 	stick.axis = JOY_AXIS_LEFT_X
 	stick.axis_value = 0.18
@@ -469,6 +512,7 @@ func _camera(scene: Node) -> void:
 		verifier(ecart < 0.02, "Cap stable en flip, suivi ballon = %s" % suivi)
 		_sensations(scene)
 		_camera_mur(scene)
+	_colle_au_mur(scene)
 	scene._replacer()
 	# Franchir le point de visée pour tester le cas limite du suivi à 180°.
 	scene.sim.replacer(Vector3(0,0.17,4.0),PI/2,Vector3(0,7.0,0))
@@ -478,7 +522,49 @@ func _camera(scene: Node) -> void:
 		scene.sim.avancer(1,0,-1 if i == 38 else 0,0,i == 18 or i == 38,i >= 18 and i < 36,true,false)
 		scene._afficher(Sim.PAS)
 		maximum = maxf(maximum,absf(angle_difference(precedent,scene.camera.rotation.y)))
-	verifier(scene.sim.position.z < 0 and maximum < 0.05, "Passage sous le ballon sans demi-tour brusque")
+	# 12 rad/s au plus : la vidéo monte à environ 10 sans plafond visible.
+	verifier(scene.sim.position.z < 0 and maximum < 12.05 * Sim.PAS, "Passage sous le ballon sans demi-tour brusque")
+	scene._replacer()
+	_loi_ballon(scene)
+
+
+# Caméra ballon mesurée sur les vidéos : bras dans l'axe du regard, pivot qui monte avec l'angle du
+# ballon, même retard de 9/s en cap et en pente, recul selon la vitesse dans l'axe du regard.
+func _loi_ballon(scene: Node) -> void:
+	scene.reglages.appliquer_prereglage_camera("auteur")
+	scene.suivi = true
+	for degres: float in [-40.0, 0.0, 35.0]:
+		var angle := deg_to_rad(degres)
+		scene.sim.replacer(Vector3(0, 10, 10), PI / 2, Vector3(0, 11.1 + 6.0 * sin(angle), 10 - 6.0 * cos(angle)))
+		scene.sim.vitesse = Vector3.ZERO
+		scene._memoriser_poses()
+		scene._afficher(0.0)
+		var tete: Vector3 = scene.sim.position + Vector3(0, 1.1, 0)
+		var vers: Vector3 = scene.sim.ballon - tete
+		var pivot := tete + Vector3(0, 0.53 * absf(atan2(vers.y, Vector2(vers.x, vers.z).length())), 0)
+		var bras: Vector3 = pivot - scene.camera.position
+		verifier(absf(bras.length() - 2.7) < 0.002 and bras.normalized().dot(-scene.camera.basis.z) > 0.99999,
+			"Bras de la caméra ballon dans l'axe du regard, ballon à %d° : %.3f m, écart %.2f°" % [degres, bras.length(), rad_to_deg(bras.angle_to(-scene.camera.basis.z))])
+	scene.sim.replacer(Vector3(0, 10, 10), PI / 2, Vector3(0, 11.1, -10))
+	scene._memoriser_poses()
+	scene._afficher(0.0)
+	scene.sim.ballon = Vector3(0, 11.1, 10) + Vector3(-sin(0.5), 0, -cos(0.5)) * 20.0
+	scene._memoriser_poses()
+	for i in 40:
+		scene._afficher(1.0 / 360.0)
+	verifier(absf(angle_difference(scene.camera.rotation.y, 0.5) / 0.5 - exp(-1.0)) < 0.02, "Retard de la caméra ballon de 9/s")
+	# Balle au-dessus : monter vers elle allonge le bras, retomber le raccourcit.
+	var longueurs := PackedFloat32Array()
+	for vy: float in [10.0, -10.0]:
+		scene.sim.replacer(Vector3(0, 8, 10), PI / 2, Vector3(0, 14, 4))
+		scene.sim.vitesse = Vector3(0, vy, 0)
+		scene._memoriser_poses()
+		for i in 120:
+			scene._afficher(Sim.PAS if i > 0 else 0.0)
+		longueurs.append(scene.camera.position.distance_to(scene.sim.position))
+	verifier(longueurs[0] > longueurs[1] + 0.2, "Recul selon la montée ou la chute : %.2f m et %.2f m" % [longueurs[0], longueurs[1]])
+	scene.sim.vitesse = Vector3.ZERO
+	scene.reglages.reinitialiser_tout()
 	scene._replacer()
 
 
@@ -633,8 +719,9 @@ func _frequences_camera(scene: Node) -> void:
 			reference = scene.camera.position
 		dispersion = maxf(dispersion, reference.distance_to(scene.camera.position))
 	Input.action_release("arene_boost")
-	# L’œil retenu par le sol se rapproche vite de la voiture, comme dans la vidéo.
-	verifier(dispersion < 0.01 and rayon < 7.5 and tangage < 3.1,
+	# L’œil retenu par le sol se rapproche vite de la voiture, comme dans la vidéo, où la pente
+	# tourne jusqu'à 4,6 rad/s sous un ballon proche.
+	verifier(dispersion < 0.01 and rayon < 7.5 and tangage < 5.5,
 		"Caméra de 30 à 240 Hz, écart final %.4f m, rayon %.2f m/s, tangage %.2f rad/s" % [dispersion, rayon, tangage])
 	scene.reglages.reinitialiser_tout()
 	scene._replacer()
@@ -656,7 +743,7 @@ func _lois_mesurees(scene: Node) -> void:
 				scene.sim.turbo = turbo
 				if turbo and i == 5:
 					scene.sim.impact = 24.0
-					scene.sim.touche.emit(0)
+					scene.sim.frappe.emit(scene.sim.position, Vector3.UP, 24.0, Vector3.ZERO, 0)
 				scene._afficher(Sim.PAS)
 			vues.append(scene.camera.transform)
 		verifier(vues[0].is_equal_approx(vues[1]), "Turbo et frappe sans à-coup de caméra, vue ballon %s" % suivi)
@@ -1048,14 +1135,23 @@ func _vent(scene: Node) -> void:
 			scene._afficher(1.0 / 120.0)
 			scene.son.actualiser(sim, 1.0 / 120.0)
 	scene._replacer()
-	sim.replacer(Vector3(0, 0.17, 44), 0.0, Vector3(25, 0.93, -30), 100.0)
+	sim.replacer(Vector3(0, 0.17, 44), PI / 2, Vector3(25, 0.93, -30), 100.0)
 	rouler.call(150, 1.0, false)
 	verifier(not sim.supersonique and sillage._airs.is_empty() and sillage._ondes[0].is_empty() and scene.son._vent.volume_db < -30.0,
 		"Pas de vent aux gaz seuls")
-	rouler.call(200, 1.0, true)
-	var airs: int = sillage._airs.size()
-	verifier(sim.supersonique and airs > 0 and airs < 12 and sillage._ondes[0].size() > 3, "Traits d'air et filets en supersonique (%d)" % airs)
+	verifier(sillage._feux == 1.0 and not sillage._accrochees.is_empty() and sillage._bouffees.is_empty(), "Gaz seuls : feux allumés, bouffées accrochées, aucune traînée")
+	rouler.call(160, 1.0, true)
+	var airs := 0
+	for i in 40:
+		rouler.call(1, 1.0, true)
+		airs = maxi(airs, sillage._airs.size())
+	verifier(sim.supersonique and airs > 0 and airs < 9 and sillage._ondes[0].size() > 3, "Traits d'air et filets en supersonique (%d)" % airs)
+	verifier(sillage._accrochees.is_empty() and sillage._bouffees.size() > 40, "Turbo : la traînée remplace les bouffées accrochées")
 	verifier(scene.son._vent.volume_db > -7.0, "Le vent s'entend en supersonique (%.0f dB)" % scene.son._vent.volume_db)
+	# Sur la vidéo du match, une voiture supersonique en vol ne laisse ni trait de roue ni trait d'air.
+	rouler.call(45, 1.0, true, 0.0, true)
+	verifier(sim.supersonique and not sim.au_sol and sillage._traces[0].is_empty() and sillage._ondes[0].is_empty() and sillage._airs.is_empty(),
+		"Supersonique en vol sans trait de roue ni d'air (sol %s, traits %d, filets %d, air %d)" % [sim.au_sol, sillage._traces[0].size(), sillage._ondes[0].size(), sillage._airs.size()])
 	scene._replacer()
 	verifier(sillage._airs.is_empty() and sillage._ondes[0].is_empty(), "Vent effacé à la remise en place")
 	sim.replacer(Vector3(0, 0.17, 10))
@@ -1135,8 +1231,7 @@ func _sensations(scene: Node) -> void:
 	verifier(not mottes.is_empty() and (mottes[-1].p - scene.sim.position).dot(scene.sim.axes.x) < 0.0, "Elles partent de la roue extérieure au virage")
 	tour.call(1.0, 0.0, true, 10)
 	verifier(son.souffle.volume_db - son.moteur.volume_db < 6.0 and son._pousse, "Le turbo ne couvre pas le moteur")
-	son.frapper(20.0)
-	verifier(son._creux > 0.8, "Les boucles s'effacent derrière une frappe")
+	_impacts(son, scene.decor._sillage)
 	scene._replacer()
 	scene.sim.replacer(Vector3(0, 0.17, 44))
 	var baisses := 0
@@ -1172,6 +1267,87 @@ func _camera_mur(scene: Node) -> void:
 		verifier(cadre and (not scene.suivi or balle) and saut < 0.42 and distance > 1.7,
 			"Caméra au mur %d, ballon %s, pas %.2f m, recul min %.2f m, cadre %s, balle %s" %
 			[cote,scene.suivi,saut,distance,cadre,balle])
+
+
+## Quitter le mur d'un saut, le retrouver au wavedash : la voiture ne doit pas tressauter à l'écran.
+## Avant le 25 décembre, elle sautait de 58 px (sur 1920) au départ et de 49 px au contact.
+## Prise, extinction et retour des recharges (docs/technique.md, « Recharges »).
+func _recharges(scene: Node) -> void:
+	var parc: Node3D = scene.decor.parc.recharges
+	scene.sim.definir_boost_infini(false)
+	scene._replacer()
+	scene._afficher(Sim.PAS)
+	verifier(range(34).all(func(i): return not parc.en_effet(i) and parc._pleins[i] == 1.0 and parc.effets[i].visible == (scene.sim.dalles[i].y > 0)),
+			"Recharges allumées sans éclat à l'engagement, boules visibles")
+	for indice: int in [0, 28]:
+		var grande := indice == 28
+		var depart: Vector3 = scene.sim.dalles[indice] + Vector3.BACK * 4.0
+		depart.y = Sim.DEPART.y
+		scene.sim.replacer(depart, PI / 2, Vector3(0, 0.93, 20), 33.3)
+		scene._recaler()
+		scene._afficher(Sim.PAS)
+		var eclats := [0, 0]
+		var lueur := 0
+		var montre := []
+		for i in (1200 if grande else 480) + 200:
+			scene.sim.avancer(1 if i < 90 else 0, 0, 0, 0, false, false, false, false)
+			scene._afficher(Sim.PAS)
+			var pris: bool = scene.sim.delais[indice] > 0.0
+			if parc.en_effet(indice):
+				eclats[0 if pris else 1] += 1
+			if pris:
+				lueur += int(parc._pleins[indice] > 0.0)
+				montre.append(scene.compteur._montre)
+		verifier(absf(eclats[0] * Sim.PAS - parc.FIN_PRISE) < 0.03 and absf(eclats[1] * Sim.PAS - parc.FIN_RETOUR) < 0.03,
+				"Recharge %d : éclat de prise %.2f s, de retour %.2f s" % [indice, eclats[0] * Sim.PAS, eclats[1] * Sim.PAS])
+		verifier(absf(lueur * Sim.PAS - (parc.EXTINCTION if grande else 0.0)) < 0.02 and parc._pleins[indice] == 1.0, "Recharge %d : éteinte après la prise, rallumée au retour" % indice)
+		var but := 100.0 if grande else 45.3
+		verifier(montre[0] < but - 8.0 and montre[12] > montre[0] + 6.0 and is_equal_approx(montre[60], but), "Le chiffre de la jauge grimpe jusqu'à %d" % but)
+	# Un autre joueur ramasse : son éclat se voit, notre jauge ne bouge pas.
+	scene._replacer()
+	scene._afficher(Sim.PAS)
+	var delais: PackedFloat32Array = scene.sim.delais
+	delais[31] = 9.99
+	scene.sim.delais = delais
+	scene._afficher(Sim.PAS)
+	verifier(parc.en_effet(31) and scene.compteur._eclat > 1.0, "Prise d'un autre : éclat sur le terrain, pas sur notre jauge")
+	# Une remise en place rallume tout sans éclat.
+	scene._replacer()
+	scene._afficher(Sim.PAS)
+	verifier(not range(34).any(func(i): return parc.en_effet(i)), "Aucun éclat à la remise en place")
+	verifier(absf(angle_difference(parc.orientation(Vector3(-31, 0.73, -41)), -PI * 0.75)) < 0.01 and is_zero_approx(parc.orientation(Vector3(36, 0.73, 0))),
+			"Une branche des grands socles vise le mur ou le coin")
+
+
+func _colle_au_mur(scene: Node) -> void:
+	var sim: RefCounted = scene.sim
+	for suivi in [true, false]:
+		scene._replacer()
+		scene.reglages.reinitialiser_camera()
+		scene.suivi = suivi
+		sim.replacer(Vector3(-22, 0.17, 25), 0.6, Vector3(10, 0.93, -10), 100.0)
+		scene._recaler()
+		var ecran := []
+		var contacts := 0
+		var sol := true
+		var tenu := false
+		for i in 420:
+			var t: float = i * Sim.PAS
+			var dash: bool = t >= 2.19 and t < 2.23
+			var saut: bool = dash or (t >= 2.0 and t < 2.025)
+			var volant := 0.8 if t >= 1.35 and t < 1.75 else (-1.0 if dash else 0.0)
+			scene._memoriser_poses()
+			sim.avancer(1, volant, 0, 0, saut and not tenu, saut, t < 1.75, false, volant)
+			contacts += int(sim.au_sol and not sol)
+			sol = sim.au_sol
+			tenu = saut
+			if i % 2 == 1:
+				scene._afficher(Sim.PAS * 2.0)
+				ecran.append(scene.camera.unproject_position(scene._auto_prec.origin.lerp(sim.position, 1.0)) / scene.get_viewport().get_visible_rect().size * Vector2(1920, 1080))
+		var pire := 0.0
+		for i in range(20, ecran.size()):
+			pire = maxf(pire, (ecran[i] - 2.0 * ecran[i - 1] + ecran[i - 2]).length())
+		verifier(contacts == 1 and pire < 36.0, "Collé au mur, ballon %s : pas d'à-coup (%.0f px, %d retours au contact)" % [suivi, pire, contacts])
 
 
 func verifier(ok: bool, nom: String) -> void:

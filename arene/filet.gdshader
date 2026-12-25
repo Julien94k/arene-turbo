@@ -35,12 +35,14 @@ void fragment() {
 		p = n.x > 0.76 ? monde.zy : vec2(monde.x,arc);
 	}
 	vec2 pas = vec2(1.0, 1.73205);
-	vec2 uv = p * (cage ? 2.45 : 1.55);
+	// Murs et toit : mailles de 16 cm à bords horizontaux, un peu étirées, fil d'un centimètre
+	// (mesuré sur la vidéo redressée dans le plan du filet, docs/camera.md).
+	vec2 uv = cage ? p * 2.45 : p.yx * vec2(6.3, 5.28);
 	vec2 a = mod(uv, pas) - 0.5 * pas;
 	vec2 b = mod(uv + 0.5 * pas, pas) - 0.5 * pas;
 	vec2 q = abs(dot(a,a) < dot(b,b) ? a : b);
 	float d = 0.5 - max(q.x, dot(q, vec2(0.5, 0.866025)));
-	float maille = ligne(d, 0.016) * (1.0 - smoothstep(0.07, 0.32, fwidth(d)));
+	float maille = ligne(d, cage ? 0.016 : 0.028) * (1.0 - smoothstep(0.07, 0.32, fwidth(d)));
 	float proximite = 1.0 - smoothstep(3.0, 21.0, oeil);
 	float ecart_auto = distance(monde, voiture);
 	float ecart_balle = distance(monde, balle);
@@ -63,4 +65,11 @@ void fragment() {
 		opacite = mix(opacite*0.6,1.0,pied);
 	}
 	ALPHA = masque * opacite;
+	if (!cage) {
+		// Caméra passée derrière un mur ou le toit : dans Rocket League les mailles grises restent
+		// nettes devant la voiture. Seuls la vitre et l'éclat du camp s'effacent.
+		float devant = (1.0 - masque) * maille * 0.50 * smoothstep(0.10, 0.45, oeil);
+		ALBEDO = mix(ALBEDO, vec3(0.27,0.28,0.27), devant / max(devant + ALPHA, 0.001));
+		ALPHA = max(ALPHA, devant);
+	}
 }

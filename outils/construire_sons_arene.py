@@ -111,15 +111,48 @@ ecrire("turbo_depart", plongeon(0.42, 270, 50, 0.026, [(0, -30), (20, -28), (60,
     2600: [(0, -34), (14, -41), (90, -47), (180, -52), (400, -66)], 4200: [(0, -35), (14, -42), (140, -45), (220, -50), (400, -66)],
     7000: [(0, -39), (14, -46), (70, -45), (140, -47), (250, -51), (400, -68)], 11000: [(0, -41), (14, -52), (140, -50), (400, -72)]}))
 
-# Frappes : claquement de 15 ms, plongeon de 300 à 50 Hz en 60 ms, puis un « boum » d'autant plus long que le tir est fort.
+# Frappes : le même « toc » pour toutes, relevé sur douze contacts du 19 décembre (docs/technique.md, « Impacts »). Un tir de 27 m/s n'a
+# que 3 à 4 dB de plus qu'une touche de dribble. Niveaux au milieu de chaque tranche, fond de la vidéo retiré.
+hasard = np.random.default_rng(1224) # à part : retoucher les frappes ne change pas les autres sons
+TRANCHES = (3, 9, 16, 25, 37, 52, 70, 92, 122, 165)
+FRAPPES = {
+    "douce": {0: (-39, -36, -30, -29, -29.5, -33, -33, -36, -41, -50), 250: (-40, -37, -37, -40, -45, -48, -50, -53, -58, -66),
+              500: (-39, -39, -40, -46, -47, -48, -51, -54, -59, -67), 1000: (-38, -42, -43, -49, -51, -53, -58, -61, -66, -74),
+              2000: (-38, -44, -47, -51, -53, -54, -57, -60, -66, -74), 4000: (-44, -50, -52, -59, -60, -61, -64, -67, -72, -80),
+              8000: (-59, -63, -64, -68, -68, -69, -71, -74, -78, -84)},
+    "moyenne": {0: (-34.8, -33.5, -29.4, -26.8, -29, -33.5, -34, -36, -40, -49), 250: (-39, -37, -40, -44, -44, -50, -53, -55, -60, -68),
+                500: (-39, -41, -42, -45, -47, -50, -53, -56, -60, -68), 1000: (-36, -42, -42, -50, -50, -51, -53, -56, -60, -68),
+                2000: (-33, -41, -45, -49, -50, -51, -54, -56, -60, -68), 4000: (-37, -48, -48, -56, -56, -57, -58, -60, -64, -72),
+                8000: (-50, -58, -60, -61, -61, -61, -63, -65, -68, -76)},
+    "forte": {0: (-34.7, -29.6, -24.8, -25.4, -26.5, -28, -31, -32, -36, -45), 250: (-34, -36, -38, -37, -38, -41, -44, -47, -52, -60),
+              500: (-32, -34, -36, -39, -42, -45, -48, -51, -55, -63), 1000: (-29, -34, -37, -42, -45, -47, -49, -52, -56, -64),
+              2000: (-33, -36, -42, -45, -47, -48, -51, -53, -57, -65), 4000: (-36, -45, -48, -52, -53, -54, -55, -57, -61, -69),
+              8000: (-49, -54, -57, -59, -59, -60, -61, -63, -66, -74)}}
+
+
+def toc(tables, z):
+    """Grave qui plonge de 250 à 50 Hz, et un bruit par octave au-dessus. z décale un peu la hauteur d'une variante à l'autre."""
+    n = int(SR * 0.24)
+    t = np.arange(n) / SR
+    enveloppe = lambda db: 10 ** (np.interp(t * 1000, TRANCHES, db) / 20)
+    phase = 2 * np.pi * np.cumsum(z * (50 + 200 * np.exp(-t / 0.022))) / SR
+    s = np.sqrt(2) * enveloppe(tables[0]) * np.sin(phase)
+    f = np.fft.rfftfreq(n, 1 / SR)
+    for bas, db in tables.items():
+        if bas:
+            spectre = np.fft.rfft(hasard.standard_normal(n))
+            spectre[(f < bas * z) | (f >= 2 * bas * z)] = 0
+            b = np.fft.irfft(spectre, n)
+            s += b / b.std() * enveloppe(db)
+    return s * np.minimum(1, t / 0.0008) * np.minimum(1, (t[-1] - t) / 0.03)
+
+
+# recalage : écart en dB relevé sur le son enregistré à la sortie du jeu.
+for (genre, tables), recalage in zip(FRAPPES.items(), (1.2, 1.5, 1.5)):
+    for variante, z in enumerate((0.95, 1.0, 1.06), 1):
+        ecrire(f"frappe_{genre}_{variante}", toc(tables, z), GAIN + recalage)
+# Rebond du ballon : absent des mesures, garde son ancien timbre.
 CLAQUE = {280: (-39, -50, -58), 420: (-38, -50, -58), 640: (-37, -48, -56), 1000: (-34, -48, -55), 1600: (-34, -49, -56), 2600: (-36, -52, -60), 4200: (-40, -57, -66), 7000: (-48, -65, -76)}
-for genre, niveau, tenue, queue in (("douce", -1.5, 70, 90), ("moyenne", 0.0, 100, 150), ("forte", 2.0, 150, 230)):
-    for variante, z in enumerate((1.0, 1.06), 1):
-        d = 0.18 + queue * 0.0014
-        s = plongeon(d, 310 * z, 49 * z, 0.024, [(0, -31), (18, -27), (45, -28), (tenue, -32), (tenue + 60, -42), (tenue + 160, -62)])
-        s += 0.6 * plongeon(d, 420 * z, 118 * z, 0.018, [(0, -33), (25, -31), (60, -42), (140, -62)])
-        s += souffle(d, {bas: [(0, a), (13, a - 3), (24, b), (queue, c), (queue * 2.2, c - 14)] for bas, (a, b, c) in CLAQUE.items()})
-        ecrire(f"frappe_{genre}_{variante}", s * 10 ** (niveau / 20))
 ecrire("rebond", 0.8 * plongeon(0.20, 240, 62, 0.022, [(0, -33), (20, -30), (60, -37), (150, -58)]) + 0.5 * souffle(0.20, {bas: [(0, a), (13, a - 6), (24, b), (150, c - 8)] for bas, (a, b, c) in CLAQUE.items()}))
 
 # Réception : les roues avant puis arrière, et la caisse qui s'écrase 80 ms après.

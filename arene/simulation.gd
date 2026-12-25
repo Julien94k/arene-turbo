@@ -1,5 +1,7 @@
 extends RefCounted
-signal frappe(point: Vector3, normale: Vector3, force: float)
+## elan : vitesse de la voiture qui touche, l'éclat du contact part avec elle.
+## place : 0 pour le joueur. Dans Rocket League, deux touches ne marquent jamais à moins de 0,16 s (docs/technique.md, « Impacts »).
+signal frappe(point: Vector3, normale: Vector3, force: float, elan: Vector3, place: int)
 signal propulsion(genre: StringName) ## saut, double, flip ou reset (les roues ont repris appui sur le ballon), au pas où il part
 signal touche(place: int) ## voiture qui vient de toucher le ballon, 0 pour le joueur
 ## Adaptateur Godot de la simulation CPU. Le moteur conserve l'état complet entre les pas.
@@ -19,6 +21,8 @@ const DEMI_CAISSE := Vector3(0.8669941,0.38659073,1.2050738) / 2
 const DEMI_BOITE := Vector3(0.8419941, 0.36159073, 1.1800738) / 2
 const VITESSE_MAX := 23.0
 const DELAI_RESET := 0.30 # un rebond des suspensions sur le ballon ne compte pas deux fois
+const TOUCHE := 0.3 ## m/s donnés au ballon : en dessous, un contact ne se voit ni ne s'entend
+const DELAI_TOUCHE := 18 ## pas entre deux petites touches marquées
 const VITESSE_SUPERSONIQUE := 22.0
 const VITESSE_MAINTIEN_SUPERSONIQUE := 21.0
 const DUREE_MAINTIEN_SUPERSONIQUE := 1.0
@@ -80,6 +84,8 @@ var dalles: PackedVector3Array # Y est la hauteur de la sphère, zéro sur une p
 var delais: PackedFloat32Array
 var boost_infini := false
 var impact := 0.0
+var _pas := 0
+var _marques := {}
 var bond := false
 var flip := false
 var supersonique := false
@@ -227,6 +233,7 @@ func placer_ballon(mode: StringName) -> bool:
 func avancer(gaz: float, volant: float, tangage: float, roulis: float,
 		sauter: bool, maintenir: bool, pousser: bool, glisser: bool, lacet := INF) -> void:
 	var precedent := tir
+	_pas += 1
 	contact = false
 	accelerateur = gaz
 	# Un bouton déjà tenu à la remise en place ne déclenche pas un nouveau saut.
@@ -250,7 +257,7 @@ func avancer(gaz: float, volant: float, tangage: float, roulis: float,
 	impact = tir.distance_to(precedent)
 	if etat[36] != 0.0:
 		contact = true
-		frappe.emit(_vecteur(etat, 37), _vecteur(etat, 40), impact)
+		_marquer(_vecteur(etat, 37), _vecteur(etat, 40), vitesse, 0)
 		touche.emit(0)
 	if not autres.is_empty():
 		_lire_voitures()
@@ -318,8 +325,16 @@ func _lire_voitures() -> void:
 			v.pose_prec = Transform3D(v.axes, v.position)
 		if e[i + 25] != 0.0:
 			contact = true
-			frappe.emit(_vecteur(e, i + 26), _vecteur(e, i + 29), impact)
+			_marquer(_vecteur(e, i + 26), _vecteur(e, i + 29), v.vitesse, k + 1)
 			touche.emit(k + 1)
+
+
+## Une petite touche juste après une autre reste muette, une vraie frappe jamais.
+func _marquer(point: Vector3, normale: Vector3, elan: Vector3, place: int) -> void:
+	if impact < TOUCHE or (impact < 3.0 and _pas - _marques.get(place, -DELAI_TOUCHE) < DELAI_TOUCHE):
+		return
+	_marques[place] = _pas
+	frappe.emit(point, normale, impact, elan, place)
 
 
 static func _vecteur(e: PackedFloat32Array, i: int) -> Vector3:

@@ -1,12 +1,14 @@
 shader_type spatial;
-// Voile ambré qui monte des dalles pleines.
+// Lueur basse qui tremble au-dessus des plateaux allumés. UV : longueur en mètres et hauteur (0 à 1).
 render_mode unshaded, cull_disabled, depth_draw_never, blend_add, shadows_disabled;
 
-uniform float delais[34];
+uniform float pleins[34];
+uniform float temps;
 
 void fragment() {
 	float haut = 1.0 - UV.y;
-	float lame = 0.55 + 0.45 * sin(UV.x * TAU * 3.0 + TIME * 1.7 + UV2.x);
-	float force = delais[int(UV2.x + 0.5)] <= 0.0 ? 1.0 : 0.0;
-	ALBEDO = vec3(1.0, 0.55, 0.22) * force * haut * haut * lame * 0.26;
+	float n = UV2.x * 3.7;
+	float lame = 0.55 + 0.24 * sin(UV.x * 19.0 + temps * 5.1 + n) + 0.14 * sin(UV.x * 47.0 - temps * 8.3 + 2.0 * n) + 0.05 * sin(UV.x * 151.0 + temps * 3.0);
+	float force = pleins[int(UV2.x + 0.5)] * UV2.y;
+	ALBEDO = vec3(0.92, 0.50, 0.16) * force * pow(haut, 2.6 - 1.6 * lame) * (0.12 + 0.42 * lame);
 }

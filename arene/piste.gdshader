@@ -15,8 +15,6 @@ uniform vec2 auto_xz;
 uniform vec2 axe_auto;
 uniform int nombre_bots = 0;
 uniform vec4 bots[5]; // position au sol, hauteur, cap
-uniform float turbo;
-uniform vec3 couleur_turbo = vec3(0.12, 0.80, 0.55); // lueur au sol, linéaire
 uniform vec2 balle_xz;
 uniform float hauteur_auto;
 uniform float hauteur_balle;
@@ -156,8 +154,6 @@ void fragment() {
 			sol *= contact_caisse(vec2(dot(r, vec2(a.y, -a.x)), dot(r, a) + 0.03), max(0.0, bots[i].z - pos.y));
 		}
 	}
-	vec2 jet = (vec2(abs(local.x), local.y) - vec2(0.13, 1.02)) / vec2(0.21, 0.52);
-	vec3 feu = couleur_turbo * exp(-dot(jet, jet)) * turbo * 0.40 * (1.0 - smoothstep(0.38, 0.92, h_auto));
 	// Repère du ballon, à la verticale du centre. Le cercle intérieur coupé en quatre garde son rayon,
 	// l'autre s'écarte quand le ballon monte (mesuré sur la vidéo de 1,2 à 7,9 m).
 	float balle = length(p - balle_xz);
@@ -173,5 +169,5 @@ void fragment() {
 	float decor = texture(ombres_sol, p / vec2(84.0, 120.0) + 0.5).r;
 	if (UV.y > 0.0001) decor = ombre_fixe(pos, n);
 	libre = soleil_recu(decor, ombre_balle(pos));
-	EMISSION = feu + ALBEDO * lueur * 0.5 + srgb(236.0, 234.0, 214.0) * anneaux;
+	EMISSION = ALBEDO * lueur * 0.5 + srgb(236.0, 234.0, 214.0) * anneaux;
 }

@@ -1,10 +1,74 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_premul_alpha, depth_draw_never;
 
+// Huit volutes calculées par tools/construire_volutes.py : densité, grain fin, relief des lobes.
+uniform sampler2D volutes : filter_linear_mipmap, repeat_disable;
+
+vec3 volute(vec2 uv, float graine) {
+	return texture(volutes, (vec2(mod(graine, 4.0), floor(graine * 0.25)) + clamp(uv, 0.005, 0.995)) * vec2(0.25, 0.5), 1.0).rgb; // un cran plus flou
+}
+
+float hasard(vec2 p) {
+	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
 void fragment() {
 	float fondu = smoothstep(0.5, 1.55, -VERTEX.z);
 	float opaque = 0.0; // 0 : lumière ajoutée, 1 : fumée qui couvre le décor
-	if (UV.x >= 19.5) {
+	float force = COLOR.a;
+	if (UV.x >= 99.5) {
+		// Feu du turbo (100) et bout d'échappement (102) : pièces de la voiture qui s'allument.
+		bool feu = UV.x < 101.5;
+		vec2 p = vec2(UV.x - (feu ? 100.0 : 102.0), UV.y) * 2.0 - 1.0;
+		float r = length(p);
+		vec3 teinte = mix(pow(COLOR.rgb, vec3(2.2)), vec3(1.0), 0.09);
+		vec3 clair = mix(COLOR.rgb, vec3(1.0), 0.45);
+		float arc = smoothstep(0.42, 0.54, r) * (1.0 - smoothstep(0.62, 0.74, r)) * smoothstep(0.15, 0.55, p.y);
+		ALBEDO = mix(teinte * 0.92, clair, feu ? 0.25 + 0.65 * smoothstep(0.95, 0.15, length(p - vec2(0.05, -0.18))) : 0.8) * (feu ? 1.0 - 0.45 * arc : 1.0);
+		opaque = 1.0 - smoothstep(0.84, 1.0, feu ? r : pow(p.x * p.x * p.x * p.x + p.y * p.y, 0.5));
+		ALBEDO *= opaque;
+	} else if (UV.x >= 59.5) {
+		// Fumée brune (60 à 76) ou flammèche lumineuse (80 à 96) taillée dans une volute.
+		bool flammeche = UV.x >= 79.5;
+		float base = flammeche ? 80.0 : 60.0;
+		float graine = floor((UV.x - base) * 0.5);
+		vec3 v = volute(vec2(UV.x - base - graine * 2.0, UV.y), graine);
+		if (flammeche) {
+			float d = smoothstep(0.10, 0.62, v.r - 0.35 * v.g);
+			ALBEDO = COLOR.rgb * d * (0.65 + 0.7 * v.b);
+			opaque = 0.35 * d;
+		} else {
+			// L'alpha pâlit la fumée et la ronge par les bords.
+			float d = v.r - (1.0 - COLOR.a) * (0.04 + 0.42 * v.g);
+			opaque = smoothstep(0.0, 0.85, d);
+			ALBEDO = COLOR.rgb * (0.62 + 0.62 * v.b + 0.30 * (v.g - 0.5)) * opaque;
+			force = min(1.0, COLOR.a * 1.35);
+		}
+	} else if (UV.x >= 29.5) {
+		// Bouffée de turbo : cœur pâle, bords verts et flous. COLOR.a porte l'usure : elle pâlit pendant que le grain la troue.
+		float graine = floor((UV.x - 30.0) * 0.5);
+		vec2 uv = vec2(UV.x - 30.0 - graine * 2.0, UV.y);
+		vec3 v = volute(uv, graine);
+		float usure = COLOR.a;
+		// Rien n'assombrit le bord : la bouffée se fond dans le décor, sans contour.
+		float d = v.r * (0.50 + 0.95 * v.g) - usure * (0.05 + 0.60 * v.g);
+		opaque = pow(smoothstep(0.02, 1.05, d), 1.15) * (1.0 - 0.35 * usure);
+		vec3 moyen = mix(pow(COLOR.rgb, vec3(2.2)), vec3(1.0), 0.085);
+		vec3 pale = mix(COLOR.rgb, vec3(1.0), 0.20);
+		float coeur = smoothstep(0.45, 1.0, v.r * (0.55 + 0.75 * v.b)) * (1.0 - 0.8 * usure);
+		ALBEDO = mix(moyen, pale, coeur) * opaque;
+		opaque *= 0.92;
+		// Paillettes d'un pixel, dedans et tout autour.
+		vec2 g = uv * 8.0 + graine * 3.7;
+		vec2 c = floor(g);
+		vec2 centre = 0.2 + 0.6 * vec2(hasard(c + 1.3), hasard(c + 7.9));
+		float pas = max(length(vec2(dFdx(g.x), dFdy(g.x))), 1e-4);
+		float point = smoothstep(1.15, 0.35, length(fract(g) - centre) / pas) * step(0.70, hasard(c + 3.1)) * step(length(uv * 2.0 - 1.0), 0.86);
+		point *= smoothstep(0.30, 0.12, pas) * (1.0 - smoothstep(0.75, 1.0, usure));
+		ALBEDO = mix(ALBEDO, mix(COLOR.rgb, vec3(1.0), 0.72), 0.75 * point);
+		opaque = max(opaque, 0.75 * point);
+		force = 1.0;
+	} else if (UV.x >= 19.5) {
 		// Disque du flip reset : COLOR.r porte l'âge, de 0 à 1.
 		vec2 p = vec2(UV.x - 20.0, UV.y) * 2.0 - 1.0;
 		float r = length(p);
@@ -22,6 +86,12 @@ void fragment() {
 		float voile = (plein * mix(0.42, 0.85, pow(r / max(bord, 0.01), 2.5)) + 0.80 * coeur) * mix(0.5, 1.0, entier) + (anneau * 0.95 + 0.22 * fin * (1.0 - smoothstep(bord - 0.02, bord, r))) * eclats;
 		opaque = clamp(voile, 0.0, 1.0) * (1.0 - smoothstep(0.155, 0.18, age));
 		ALBEDO = vec3(0.90, 0.92, 1.0) * opaque;
+	} else if (UV.x >= 13.5) {
+		// Braise d'un contact avec le ballon : une boule floue presque pleine, 32 cm à mi-hauteur, sans pointe ni étoile.
+		vec2 p = vec2(UV.x - 14.0, UV.y) * 2.0 - 1.0;
+		float boule = 1.0 - smoothstep(0.12, 0.82, length(p + 0.05 * sin(p.yx * 5.0 + 0.7)));
+		opaque = 0.78 * boule;
+		ALBEDO = COLOR.rgb * boule;
 	} else if (UV.x >= 3.5) {
 		// Motte : une forme déchirée différente par graine, nette et sans lumière propre.
 		float graine = floor(UV.x * 0.5);
@@ -35,6 +105,14 @@ void fragment() {
 		vec2 vague = sin(p.yx * 9.0 + cos(p * 6.0)) + 0.6 * sin(p * 21.0 + cos(p.yx * 15.0));
 		opaque = 1.0 - smoothstep(0.15, 0.95, length(p + 0.09 * vague));
 		ALBEDO = COLOR.rgb * (0.85 + 0.12 * vague.x) * opaque;
+	} else if (UV.y < -1.7) {
+		// Filet de vent d'un flip : 3 pixels de large, à peine plus clair que le décor.
+		float x = UV.x * 2.0 - 1.0;
+		ALBEDO = COLOR.rgb * exp(-5.0 * x * x);
+	} else if (UV.y < -1.2) {
+		// Trait d'une roue en supersonique : la couleur du turbo, sans cœur blanc.
+		float x = UV.x * 2.0 - 1.0;
+		ALBEDO = mix(pow(COLOR.rgb, vec3(1.6)), COLOR.rgb, COLOR.a) * exp(-4.5 * x * x);
 	} else if (UV.y < 0.0) {
 		// Filet fin à cœur clair, indépendant du turbo.
 		float x = abs(UV.x * 2.0 - 1.0);
@@ -49,6 +127,6 @@ void fragment() {
 		float coeur = exp(-10.0 * r*r);
 		ALBEDO = COLOR.rgb * (0.78*brume + 0.24*exp(-3.5*r*r)) + (0.373 + 0.377 * COLOR.rgb) * coeur; // menthe : 0,41 ; 0,75 ; 0,63
 	}
-	ALBEDO *= COLOR.a * fondu;
-	ALPHA = opaque * COLOR.a * fondu;
+	ALBEDO *= force * fondu;
+	ALPHA = opaque * force * fondu;
 }

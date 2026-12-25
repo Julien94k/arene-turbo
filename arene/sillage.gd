@@ -2,9 +2,13 @@ extends MeshInstance3D
 ## Foyers aux tuyères, bouffées, filets de roues et souffle des sauts dans le repère du terrain.
 const MENTHE := Color("19ffaf")
 const FILET := Color("6bff86")
-const DUREE := 0.24
-const INTERVALLE := 0.0045
+const DUREE := 0.17 ## traits des roues en supersonique
+const INTERVALLE := 0.0095 ## secondes entre deux bouffées d'une même sortie
 const DUREE_DISQUE := 0.18
+## Contact avec le ballon, relevé sur le match du 18 décembre (docs/technique.md, « Impacts ») : la même braise pour une touche
+## de dribble et pour un tir, accrochée à la voiture. Couleurs à 0, 33, 67 et 100 ms.
+const DUREE_BRAISE := 0.13
+const BRAISE: Array[Color] = [Color(1.0, 0.63, 0.20), Color(0.86, 0.38, 0.18), Color(0.70, 0.28, 0.15), Color(0.55, 0.18, 0.10)]
 const RAYON_DISQUE := 0.82 # carré dessiné ; le bord lumineux reste à l'intérieur
 
 var _rubans := ImmediateMesh.new()
@@ -13,20 +17,23 @@ var _bouffees: Array[Dictionary] = []
 var _etincelles: Array[Dictionary] = []
 var _trainee: Array[Dictionary] = []
 var _duree_tir := 0.0
-var _contact := Vector3.ZERO
-var eclat := 0.0
+var _braises: Array[Dictionary] = []
 var _precedent := Transform3D.IDENTITY
 var _en_emission := false
 var _vue := Basis.IDENTITY
 var _rng := RandomNumberGenerator.new()
 var _emission := 0.0
 var _poussee := 0.0
+var _feux := 0.0
+var _accrochees: Array[Dictionary] = [] ## bouffées de l'accélérateur, dans le repère de la voiture
+var _attente: Array[float] = [0.0, 0.0]
+var _salve := 0.0 ## temps qui reste à la salve de flammèches, négatif pendant le repos
+var _repos := 1.0
 var _oeil := Vector3.ZERO
 var _dessin := false
 var _bulle := MeshInstance3D.new()
 var _age_bulle := 1.0
 var _centre_bulle := Vector3.ZERO
-var _derive := Vector3.ZERO
 var _genre := &""
 var _a_lancer := &""
 var _age_jet := 1.0
@@ -47,7 +54,12 @@ var _arrachage := 0.0
 var _age_disque := 1.0
 ## Vent : filets aux coins en flip, filets ondulés et traits d'air en supersonique.
 const COINS: Array[Vector3] = [Vector3(-0.37, 0.0, -0.62), Vector3(0.37, 0.0, -0.62), Vector3(-0.37, 0.04, 0.68), Vector3(0.37, 0.04, 0.68)]
-const DUREE_FILET := 0.48
+const DUREE_FILET := 0.62
+const CLARTE_FILET := 0.075 ## 15 niveaux sur 255 au-dessus de la pelouse, comme sur la vidéo du match
+## Arrière de la Fennec, relevé sur les vidéos : le turbo sort des deux grands feux, qui s'allument avec les bouts d'échappement.
+## Les tuyaux du centre ne crachent que les flammèches de l'accélérateur.
+const POTS: Array[Vector3] = [Vector3(-0.127, -0.112, 0.735), Vector3(0.127, -0.112, 0.735)]
+const ECHAPPEMENTS: Array[Vector3] = [Vector3(-0.174, -0.287, 0.719), Vector3(0.174, -0.287, 0.719)]
 var vent_autour := false ## les traits d'air ne sont dessinés qu'autour de la voiture du joueur
 var _filets: Array[Array] = [[], [], [], []]
 var _ondes: Array[Array] = [[], []]
@@ -60,6 +72,7 @@ func _ready() -> void:
 	mesh = _rubans
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://arene/sillage.gdshader")
+	mat.set_shader_parameter("volutes", preload("res://arene/volutes.png"))
 	mat.render_priority = 1 # par-dessus la bulle
 	material_override = mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -94,6 +107,8 @@ func effacer() -> void:
 		trace.clear()
 	_airs.clear()
 	_bouffees.clear()
+	_accrochees.clear()
+	_feux = 0.0
 	_en_emission = false
 	_emission = 0.0
 	_poussee = 0.0
@@ -104,23 +119,17 @@ func effacer_frappe() -> void:
 	_etincelles.clear()
 	_trainee.clear()
 	_duree_tir = 0.0
-	eclat = 0.0
+	_braises.clear()
 
 
-func frapper(point: Vector3, normale: Vector3, force: float) -> void:
-	# Une gerbe tangentielle au ballon, même pour une frappe sur le toit.
-	if force < 0.65:
-		return
-	var puissance := clampf(force / 24.0, 0.0, 1.0)
-	_duree_tir = 0.9 * puissance
-	_contact = point
-	eclat = 0.28 + 0.72 * puissance
-	var rayon := normale.cross(Vector3.UP if absf(normale.y) < 0.9 else Vector3.RIGHT).normalized()
-	for i in 6 + roundi(18 * puissance):
-		var dir := rayon.rotated(normale, i * 2.4 + _rng.randf_range(-0.15, 0.15))
-		dir += normale * _rng.randf_range(-0.24, 0.65)
-		_etincelles.append({"p": point, "v": dir * _rng.randf_range(6, 18) * (0.53 + puissance),
-				"vie": _rng.randf_range(0.10, 0.26), "age": 0.0, "taille": _rng.randf_range(0.014, 0.034)})
+func frapper(point: Vector3, normale: Vector3, force: float, elan := Vector3.ZERO, _place := 0) -> void:
+	_duree_tir = 0.9 * clampf(force / 24.0, 0.0, 1.0)
+	_braises.append({"p": point, "v": elan, "age": 0.0})
+	# Une pincée d'étincelles fines : la moitié suit la voiture, l'autre retombe sur place.
+	for i in 16:
+		var dir := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()).normalized()
+		_etincelles.append({"p": point + dir * _rng.randf_range(0.08, 0.30), "v": dir * _rng.randf_range(0.8, 2.6) - normale * _rng.randf_range(0.5, 3.5) + elan * float(i % 2),
+				"vie": _rng.randf_range(0.10, 0.22), "age": 0.0})
 
 
 ## But ou démolition : boule de feu, éclats à la couleur de l'équipe et fumée.
@@ -244,8 +253,8 @@ func _disque(rep: Transform3D, delta: float) -> void:
 
 
 func _souffle_saut(sim: RefCounted, rep: Transform3D, delta: float) -> void:
-	# Mesuré sur les vidéos : la sphère naît sous le châssis, atteint 50 cm en 40 ms, perd sa
-	# couleur en 85 ms et plie encore l'image jusqu'à 190 ms. Un flip n'a que la flamme et la fumée.
+	# Relevé sur neuf départs des vidéos : un saut du sol gonfle un dôme saumon pendant deux images, plie encore l'air
+	# un dixième de seconde, et ne laisse pas de fumée. Un flip fait une boule orange de deux images, puis un nuage brun.
 	var haut := rep.basis.y
 	var dessous := rep * Vector3(0, -0.29, 0.10)
 	if _a_lancer != &"":
@@ -253,36 +262,29 @@ func _souffle_saut(sim: RefCounted, rep: Transform3D, delta: float) -> void:
 		_a_lancer = &""
 		_age_jet = 0.0
 		_reste_jet = 0.0
-		if _genre != &"flip":
-			_age_bulle = 0.012
+		if _genre == &"saut": # un double saut n'a que la boule
+			_age_bulle = 0.0
 			_centre_bulle = dessous
-			_derive = Vector3.ZERO if _genre == &"saut" else -haut * 4.0
 	else:
 		_age_jet += delta
 		_age_bulle += delta
-	_bulle.visible = _age_bulle < 0.19 or _prechauffe > 0
+	_bulle.visible = _age_bulle < 0.15 or _prechauffe > 0
 	if _prechauffe > 0: # compile le shader au chargement et non au premier saut
 		_prechauffe -= 1
 	if _bulle.visible:
-		var rayon := 0.14 + 0.48 * (1.0 - exp(-_age_bulle / 0.035))
-		_bulle.transform = Transform3D(Basis.from_scale(Vector3.ONE * rayon), _centre_bulle + _derive * _age_bulle)
+		var rayon := 0.20 + 0.46 * (1.0 - exp(-_age_bulle / 0.012))
+		# Un dôme aplati, posé sous la caisse : il ne passe jamais devant la voiture.
+		_bulle.transform = Transform3D(rep.basis.scaled_local(Vector3(rayon, rayon * 0.50, rayon)), _centre_bulle)
 		_bulle.mesh.material.set_shader_parameter("age", _age_bulle)
-	# Le jet dure le temps de l'appui pour un saut du sol, un dixième de seconde sinon.
-	var actif: bool = _age_jet < 0.10 or (_genre == &"saut" and sim.maintien and _age_jet < 0.2)
-	if actif:
-		_reste_jet += delta
+	if _genre != &"saut" and _age_jet < 0.09:
+		_reste_jet += delta if _age_jet < 0.05 else 0.0
 		while _reste_jet > 0.0:
-			_reste_jet -= 0.011
-			var cote := rep.basis.x * _rng.randf_range(-0.16, 0.16) + rep.basis.z * _rng.randf_range(-0.2, 0.2)
-			var sol := _genre == &"saut"
-			_jets.append({"p": dessous + cote, "age": 0.0, "angle": _rng.randf_range(0, TAU),
-				"v": sim.vitesse * (0.55 if sol else 0.25) - haut * _rng.randf_range(1.0, 2.2) * (1.0 if sol else 3.2) + cote * 2.5,
-				"vie": _rng.randf_range(0.24, 0.36) if sol else _rng.randf_range(0.13, 0.20), "taille": _rng.randf_range(0.15, 0.24)})
-		var lueur := 1.0 - smoothstep(0.04, 0.2 if _genre == &"saut" else 0.12, _age_jet)
-		if _genre != &"flip":
-			lueur *= lerpf(0.3, 1.0, smoothstep(0.05, 0.10, _age_bulle)) # cachée par la sphère
-		_nuage(dessous - haut * 0.10, 0.26, Color(1.0, 0.42, 0.13, 0.85 * lueur), _age_jet * 20.0)
-		_nuage(dessous - haut * 0.06, 0.15, Color(1.0, 0.74, 0.36, 0.75 * lueur), -_age_jet * 14.0)
+			_reste_jet -= 0.008
+			var cote := rep.basis.x * _rng.randf_range(-0.14, 0.14) + rep.basis.z * _rng.randf_range(-0.14, 0.14)
+			_jets.append({"p": dessous + cote, "age": 0.0, "angle": _rng.randf_range(0, TAU), "u": 60.0 + 2.0 * _rng.randi_range(0, 7),
+				"v": sim.vitesse * 0.08 - haut * _rng.randf_range(1.6, 4.2) + cote * 2.5,
+				"vie": _rng.randf_range(0.30, 0.50), "taille": _rng.randf_range(0.26, 0.40)})
+		_nuage(dessous - haut * 0.12, 0.38, Color(1.0, 0.34, 0.16, 1.0 - smoothstep(0.020, 0.050, _age_jet)), 0.0, 14.0)
 	for i in range(_jets.size() - 1, -1, -1):
 		var e := _jets[i]
 		e.age += delta
@@ -290,12 +292,9 @@ func _souffle_saut(sim: RefCounted, rep: Transform3D, delta: float) -> void:
 		if t >= 1.0:
 			_jets.remove_at(i)
 			continue
-		var p: Vector3 = e.p + e.v * e.age * (1.0 - 0.35 * t)
-		var taille: float = e.taille * (0.7 + 1.1 * t)
-		if t < 0.35:
-			_nuage(p, taille * 0.8, Color(1.0, 0.42, 0.14, 0.45 * (1.0 - t / 0.35)), e.angle)
-		var fumee := (Color(0.52, 0.29, 0.17) if _genre == &"saut" else Color(0.36, 0.17, 0.11)).lerp(Color(0.30, 0.18, 0.11), t)
-		_nuage(p, taille, Color(fumee, 0.42 * smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.45, 1.0, t))), e.angle + t, 2.0)
+		# L'air freine le nuage : la voiture le laisse derrière elle, il se défait sur place.
+		_nuage(e.p + e.v * (1.0 - exp(-9.0 * e.age)) / 9.0, e.taille * (0.7 + 0.8 * t),
+			Color(0.29, 0.135, 0.092, 0.40 * smoothstep(0.08, 0.26, t) * (1.0 - smoothstep(0.28, 1.0, t))), e.angle + t * 0.5, e.u)
 
 
 func _trace_ballon(centre: Vector3, vitesse: float, delta: float) -> void:
@@ -321,9 +320,17 @@ func _trace_ballon(centre: Vector3, vitesse: float, delta: float) -> void:
 
 
 func _frappe(delta: float) -> void:
-	if eclat > 0.0:
-		_nuage(_contact, 0.95 * eclat, Color(1, 0.62, 0.15, eclat), 0.0)
-		eclat = maxf(0.0, eclat - delta * 8.0)
+	for i in range(_braises.size() - 1, -1, -1):
+		var b := _braises[i]
+		var t: float = b.age / DUREE_BRAISE
+		if t >= 1.0:
+			_braises.remove_at(i)
+			continue
+		var x: float = b.age * 30.0
+		var teinte: Color = BRAISE[mini(int(x), 3)].lerp(BRAISE[mini(int(x) + 1, 3)], fposmod(x, 1.0))
+		teinte.a = 1.0 - smoothstep(0.12, 0.95, t)
+		_nuage(b.p + b.v * b.age, 0.37 * (1.0 - 0.38 * t), teinte, 0.0, 14)
+		b.age += delta
 	for i in range(_etincelles.size()-1, -1, -1):
 		var e := _etincelles[i]
 		e.age += delta
@@ -331,10 +338,12 @@ func _frappe(delta: float) -> void:
 		if t >= 1.0:
 			_etincelles.remove_at(i)
 			continue
-		var pointe: Vector3 = e.p + e.v * e.age * (1.0 - 0.38*t) + Vector3.DOWN * 5.0 * e.age * e.age
-		var segment: Vector3 = (e.v * (1.0 - 0.76*t) + Vector3.DOWN * 10.0 * e.age) * minf(e.age, 0.021)
-		var r: Vector3 = segment.cross(_oeil - pointe).normalized() * e.taille
-		_segment(pointe-segment, pointe, r*0.15, r, Color(1,0.3,0.04,0.12), Color(1,0.72,0.2,1.0-t*t))
+		var pointe: Vector3 = e.p + e.v * e.age + Vector3.DOWN * 5.0 * e.age * e.age
+		var sens: Vector3 = (e.v + Vector3.DOWN * 10.0 * e.age).normalized() * 0.055
+		var r: Vector3 = sens.cross(_oeil - pointe).normalized() * 0.0075
+		var teinte := Color(1, 0.80, 0.22).lerp(Color(1, 0.38, 0.10), t)
+		teinte.a = 1.0 - t * t
+		_segment(pointe - sens, pointe, r, r, teinte, teinte)
 
 
 func _sommet(p: Vector3, couleur: Color, u: float, v := -1.0) -> void:
@@ -346,27 +355,45 @@ func _sommet(p: Vector3, couleur: Color, u: float, v := -1.0) -> void:
 	_rubans.surface_add_vertex(p)
 
 
-func _segment(a: Vector3, b: Vector3, ra: Vector3, rb: Vector3, ca: Color, cb: Color) -> void:
-	_sommet(a-ra, ca, 0)
-	_sommet(a+ra, ca, 1)
-	_sommet(b+rb, cb, 1)
-	_sommet(a-ra, ca, 0)
-	_sommet(b+rb, cb, 1)
-	_sommet(b-rb, cb, 0)
+## genre : -1 trait à cœur blanc, -1,5 trait de roue, -2 filet de vent.
+func _segment(a: Vector3, b: Vector3, ra: Vector3, rb: Vector3, ca: Color, cb: Color, genre := -1.0) -> void:
+	_sommet(a-ra, ca, 0, genre)
+	_sommet(a+ra, ca, 1, genre)
+	_sommet(b+rb, cb, 1, genre)
+	_sommet(a-ra, ca, 0, genre)
+	_sommet(b+rb, cb, 1, genre)
+	_sommet(b-rb, cb, 0, genre)
 
 
-## u choisit l'aspect : 0 nuage lumineux, 2 fumée qui couvre le décor, 4 à 10 motte de terre aux bords nets, 20 disque du flip reset.
+## Disque ou ovale posé à plat sur l'arrière de la voiture.
+func _plaque(p: Vector3, x: Vector3, y: Vector3, couleur: Color, u: float) -> void:
+	for coin: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+		_sommet(p + x * (coin.x * 2.0 - 1.0) + y * (1.0 - coin.y * 2.0), couleur, u + coin.x, coin.y)
+
+
+## u choisit l'aspect : 0 nuage lumineux, 2 fumée qui couvre le décor, 4 à 10 motte de terre aux bords nets, 14 braise d'un contact, 20 disque du flip reset,
+## 30 à 44 bouffée de turbo (l'alpha porte alors son usure, de 0 à 1), 60 à 74 fumée en volutes, 80 à 94 flammèche.
 func _nuage(p: Vector3, taille: float, couleur: Color, angle: float, u := 0.0) -> void:
-	var x := _vue.x.rotated(_vue.z, angle) * taille
-	var y := _vue.z.cross(x)
+	var c := cos(angle) * taille
+	var d := sin(angle) * taille
+	var x := _vue.x * c + _vue.y * d
+	var y := _vue.y * c - _vue.x * d
+	# Des centaines de carrés par image : la couleur n'est donnée qu'une fois pour les six sommets.
 	_sommet(p-x-y, couleur, u, 0)
-	_sommet(p+x-y, couleur, u+1, 0)
-	_sommet(p+x+y, couleur, u+1, 1)
-	_sommet(p-x-y, couleur, u, 0)
-	_sommet(p+x+y, couleur, u+1, 1)
-	_sommet(p-x+y, couleur, u, 1)
+	_rubans.surface_set_uv(Vector2(u+1, 0))
+	_rubans.surface_add_vertex(p+x-y)
+	_rubans.surface_set_uv(Vector2(u+1, 1))
+	_rubans.surface_add_vertex(p+x+y)
+	_rubans.surface_set_uv(Vector2(u, 0))
+	_rubans.surface_add_vertex(p-x-y)
+	_rubans.surface_set_uv(Vector2(u+1, 1))
+	_rubans.surface_add_vertex(p+x+y)
+	_rubans.surface_set_uv(Vector2(u, 1))
+	_rubans.surface_add_vertex(p-x+y)
 
 
+## Mesuré sur les deux vidéos : chaque sortie laisse des bouffées qui gonflent jusqu'à 18 cm en un
+## dixième de seconde, restent où elles sont, puis s'effilochent entre 0,7 et 1 s. En l'air, elles dessinent la trajectoire.
 func _panache(rep: Transform3D, sorties: Array[Vector3], actif: bool, delta: float) -> void:
 	# Dater chaque paire et interpoler son origine même à faible fréquence d'affichage.
 	if actif:
@@ -379,28 +406,32 @@ func _panache(rep: Transform3D, sorties: Array[Vector3], actif: bool, delta: flo
 				var dispersion := Vector3(_rng.randf_range(-0.44, 0.44),
 					_rng.randf_range(-0.28, 0.58), _rng.randf_range(1.7, 3.1) + tirage)
 				_bouffees.append({"p": pose * sortie, "v": pose.basis * dispersion,
-					"angle": _rng.randf_range(0, TAU), "taille": _rng.randf_range(0.075, 0.145),
-					"age": -_emission, "vie": _rng.randf_range(0.24,0.33)})
-			_emission += intervalle * _rng.randf_range(0.7, 1.3)
+					"angle": _rng.randf_range(0, TAU), "taille": _rng.randf_range(0.120, 0.200),
+					"age": -_emission, "vie": _rng.randf_range(0.92, 1.04) if tirage == 0.0 else _rng.randf_range(0.24, 0.33),
+					"frein": 10.0 if tirage == 0.0 else 0.0, "u": 30.0 + 2.0 * _rng.randi_range(0, 7)})
+			_emission += intervalle * _rng.randf_range(0.3, 1.7)
 		_emission -= delta
 	_precedent = rep
 	_en_emission = actif
 	for i in range(_bouffees.size()-1, -1, -1):
 		var e := _bouffees[i]
 		e.age += delta
-		var t: float = e.age / e.vie
-		if t >= 1.0:
+		var age: float = e.age
+		if age >= e.vie:
 			_bouffees.remove_at(i)
 			continue
-		var p: Vector3 = e.p + e.v * e.age
-		var densite := 0.33 * (1.0 - smoothstep(0.0, 0.88, t))
-		_nuage(p, e.taille * (0.55 + 0.95 * t), Color(flamme, densite), e.angle + t * 1.7)
+		# L'air arrête la bouffée en un dixième de seconde. Au garage, elle file pour montrer le jet.
+		var course: float = (1.0 - exp(-e.frein * age)) / e.frein if e.frein > 0.0 else age
+		# Juste derrière la voiture, il n'y a que le dard : la bouffée apparaît en un dixième de seconde.
+		var naissance := smoothstep(0.0, 0.13, age) if tirage == 0.0 else 1.0
+		_nuage(e.p + e.v * course, e.taille * (0.25 + 0.75 * naissance),
+			Color(flamme, maxf(0.55 * (1.0 - naissance), smoothstep(0.30, 1.0, age / e.vie))), e.angle, e.u)
 
 
 ## Traits d'air immobiles que la voiture dépasse : ils naissent devant elle et s'étirent dans le sens de la course.
 func _vent(sim: RefCounted, rep: Transform3D, delta: float) -> void:
-	if vent_autour and sim.supersonique:
-		_reste_air += delta * 42.0
+	if vent_autour and sim.supersonique and sim.au_sol:
+		_reste_air += delta * 17.0
 		var sens: Vector3 = sim.vitesse.normalized()
 		var haut := rep.basis.y if sim.au_sol else Vector3.UP
 		var cote := sens.cross(haut).normalized()
@@ -424,7 +455,60 @@ func _vent(sim: RefCounted, rep: Transform3D, delta: float) -> void:
 		_segment(e.p, bout, r * 0.5, r, Color(0.8, 0.85, 0.9, 0.15), Color(0.8, 0.85, 0.9, (0.25 + 0.75 * e.a) * minf(1.0, 4.0 * t * (1.0 - t) * 1.4)))
 
 
-func _roue(trace: Array, p: Vector3, actif: bool, delta: float, couleur := FILET, demi := 0.021, duree := DUREE, force := 1.0) -> void:
+## Filets des coins pendant un flip : presque de la même clarté sur toute leur longueur, posés dans l'air.
+func _filet_flip(trace: Array, p: Vector3, actif: bool, delta: float) -> void:
+	for point in trace:
+		point.age += delta
+	while not trace.is_empty() and trace[0].age >= DUREE_FILET:
+		trace.pop_front()
+	if actif and (trace.is_empty() or trace.back().age > 0.02 or p.distance_squared_to(trace.back().p) > 0.0064):
+		if not trace.is_empty() and (trace.back().age > delta + 0.06 or p.distance_to(trace.back().p) > 2.5):
+			trace.clear()
+		trace.append({"p": p, "age": 0.0})
+	for i in range(1, trace.size()):
+		var a: Vector3 = trace[i-1].p
+		var b: Vector3 = trace[i].p
+		var ra := (b - a).cross(_oeil - a).normalized() * maxf(0.024, _oeil.distance_to(a) * 0.0050)
+		var ca := Color(Color.WHITE * CLARTE_FILET, smoothstep(0.0, 0.05, trace[i-1].age) * (1.0 - smoothstep(0.6, 1.0, trace[i-1].age / DUREE_FILET)))
+		var cb := Color(Color.WHITE * CLARTE_FILET, smoothstep(0.0, 0.05, trace[i].age) * (1.0 - smoothstep(0.6, 1.0, trace[i].age / DUREE_FILET)))
+		_segment(a, b, ra, ra, ca, cb, -2.0)
+
+
+## L'accélérateur seul allume les feux et lâche de petites bouffées qui avancent avec la voiture, au sol comme en l'air.
+func _souffle_gaz(rep: Transform3D, sorties: Array[Vector3], actif: bool, delta: float) -> void:
+	for i in 2:
+		_attente[i] -= delta
+		if actif and _attente[i] <= 0.0:
+			_attente[i] = _rng.randf_range(0.09, 0.25)
+			_accrochees.append({"p": sorties[i] + Vector3(_rng.randf_range(-0.02, 0.02), _rng.randf_range(-0.02, 0.02), 0.02),
+				"v": Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf_range(-0.15, 0.15), _rng.randf_range(1.0, 2.0)), "age": 0.0,
+				"vie": _rng.randf_range(0.18, 0.28), "taille": _rng.randf_range(0.11, 0.17), "angle": _rng.randf_range(0, TAU), "u": 30.0 + 2.0 * _rng.randi_range(0, 7)})
+	for i in range(_accrochees.size() - 1, -1, -1):
+		var e := _accrochees[i]
+		e.age += delta
+		var t: float = e.age / e.vie
+		if t >= 1.0:
+			_accrochees.remove_at(i)
+			continue
+		_nuage(rep * (e.p + e.v * e.age * (1.0 - 0.3 * t)), e.taille * (0.40 + 0.60 * smoothstep(0.0, 0.6, t)), Color(flamme, smoothstep(0.45, 1.0, t)), e.angle + t * 0.7, e.u)
+
+
+## Flammèches blanches et roses des tuyaux du centre : des salves de 0,1 à 1 s, un tiers du temps en roulant.
+func _flammeches(rep: Transform3D, roule: bool, temps: float, delta: float) -> void:
+	_salve -= delta
+	if _salve < -_repos:
+		_salve = _rng.randf_range(0.13, 1.1)
+		_repos = _rng.randf_range(0.4, 2.0)
+	if _salve <= 0.0 or not roule:
+		return
+	for i in 2:
+		var image := int(temps * 30.0) * 2 + i # une forme par image de la vidéo
+		var pot := rep * (POTS[i] + Vector3(sin(image * 3.7), sin(image * 5.1), 0.0) * 0.007)
+		_nuage(pot, 0.050, Color(0.30, 0.10, 0.62, 0.8), image * 2.3, 80.0 + 2.0 * (image * 5 % 8))
+		_nuage(pot, 0.052, Color(1.0, 0.72, 0.78, 1.0) if image % 5 else Color(1.0, 0.34, 0.20, 1.0), image * 1.7, 80.0 + 2.0 * (image * 3 % 8))
+
+
+func _roue(trace: Array, p: Vector3, actif: bool, delta: float, couleur := FILET, demi := 0.021, duree := DUREE, force := 1.0, genre := -1.0) -> void:
 	for point in trace:
 		point.age += delta
 	while not trace.is_empty() and trace[0].age >= duree:
@@ -445,7 +529,7 @@ func _roue(trace: Array, p: Vector3, actif: bool, delta: float, couleur := FILET
 		if i == 1:
 			rayon = cote * demi * fa
 		var suivant := cote * demi * fb
-		_segment(a, b, rayon, suivant, Color(couleur, fa * force), Color(couleur, fb * force))
+		_segment(a, b, rayon, suivant, Color(couleur, fa * force), Color(couleur, fb * force), genre)
 		rayon = suivant
 
 
@@ -458,32 +542,35 @@ func actualiser(sim: RefCounted, rep: Transform3D, sorties: Array[Vector3], roue
 	var camera := get_viewport().get_camera_3d()
 	_oeil = camera.position
 	_vue = camera.basis
-	var gaz: bool = sim.au_sol and sim.accelerateur > 0.1 and -sim.vitesse.dot(rep.basis.z) > 0.5
 	var cible := 1.0 if sim.turbo else 0.0
 	_poussee = move_toward(_poussee, cible, delta * (30.0 if sim.turbo else 12.0))
+	var gaz: bool = sim.accelerateur > 0.1
+	_feux = move_toward(_feux, 1.0 if gaz or sim.turbo else 0.0, delta * 20.0)
+	_flammeches(rep, gaz or sim.vitesse.length() > 2.0, temps, delta)
+	_souffle_gaz(rep, sorties, gaz and not sim.turbo, delta)
+	var trace: bool = sim.supersonique and sim.au_sol # rien en vol, sur neuf passages de la vidéo du match
 	for i in 2:
 		var foyer := rep * sorties[i]
+		if _feux > 0.0:
+			_plaque(foyer, rep.basis.x * 0.036, rep.basis.y * 0.036, Color(flamme, _feux), 100.0)
+			_plaque(rep * ECHAPPEMENTS[i], rep.basis.x * 0.029, rep.basis.y * 0.0095, Color(flamme, _feux), 102.0)
 		if _poussee > 0.0:
-			var pulse := sin(temps * 48.0 + i * 2.1)
-			_nuage(foyer + rep.basis.z * 0.028, 0.095 + 0.012 * pulse, Color(flamme, _poussee), temps * 8.0)
-		elif gaz:
-			# Petit souffle à l'accélérateur seul, qui reste près de la sortie.
-			var phase := fposmod(temps * 10.0 + i * 0.45, 1.0)
-			var douceur: float = sim.accelerateur * (0.68 - 0.35 * phase)
-			_nuage(foyer + rep.basis.z * 0.045, 0.088, Color(flamme, 0.8), temps * 8.0)
-			_nuage(foyer + rep.basis.z * (0.10 + 0.22 * phase), 0.115, Color(flamme, douceur), -temps * 6.0)
+			# Le dard du turbo change de longueur à chaque instant.
+			var dard := rep.basis.z * (0.16 + 0.11 * sin(temps * 61.0 + i * 2.1) + 0.05 * sin(temps * 97.0 + i))
+			var r := dard.cross(_oeil - foyer).normalized()
+			_segment(foyer, foyer + dard, r * 0.024, r * 0.004, Color(flamme, _poussee), Color(flamme, 0.0))
 		var roue := rep * (roues[i].position + Vector3(0, -0.074, 0.116))
-		_roue(_traces[i], roue, sim.supersonique, delta, filet)
+		_roue(_traces[i], roue, trace, delta, filet, 0.021, DUREE, 0.8, -1.5)
 		# Presque droit, avec une pointe de temps en temps.
 		var onde := roue + rep.basis.y * (0.075 + 0.10 * pow(_rng.randf(), 7.0))
-		_roue(_ondes[i], onde, sim.supersonique, delta, Color(0.55, 0.62, 0.60), 0.010, DUREE * 0.85, 0.75)
+		_roue(_ondes[i], onde, trace, delta, Color(0.55, 0.62, 0.60), 0.010, DUREE * 0.85, 0.75)
 		if passage > 0.0:
 			_nuage(roue, 0.11, Color(filet, pow(passage / 0.30, 2.0)), temps)
 	_arracher(sim, rep, roues, delta)
 	_souffle_saut(sim, rep, delta)
 	_disque(rep, delta)
 	for i in COINS.size():
-		_roue(_filets[i], rep * COINS[i], sim.flip, delta, Color(0.35, 0.38, 0.40), 0.010, DUREE_FILET, 0.55)
+		_filet_flip(_filets[i], rep * COINS[i], sim.flip, delta)
 	_vent(sim, rep, delta)
 	_panache(rep, sorties, sim.turbo, delta)
 	_trace_ballon(centre_ballon, sim.tir.length(), delta)

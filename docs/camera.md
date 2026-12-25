@@ -6,7 +6,7 @@ dans `arene.gd` (`_afficher`, `_cible_auto`, `_courbe`, `_allonge`). Réglages d
 
 - **Structure**. Le pivot est à la hauteur réglée au-dessus de la voiture (le long de la normale sur
   un mur). L’œil est au bout d’un bras de la distance réglée, plus un recul.
-- **Recul**. `0,0447 × v` m, où v est la vitesse vers l’avant de la vue, atteint à 3,7/s. Il est le même
+- **Recul**. `0,0447 × v` m, où v est la vitesse dans l’axe de la vue, atteint à 3,7/s. Il est le même
   dans les deux caméras et sur les murs. Quand la voiture vient vers la caméra, le bras raccourcit à
   60 % de cette valeur. Le tout suit `(1 − rigidité) / 0,65`.
 - **Supersonique**. Au passage à 2 200 uu/s, le champ s’élargit et toute l’image rapetisse de 10,5 % en
@@ -14,10 +14,14 @@ dans `arene.gd` (`_afficher`, `_cible_auto`, `_courbe`, `_allonge`). Réglages d
   vite à la sortie du supersonique.
 - **Turbo et frappe**. Hors supersonique, rien de particulier : ni recul supplémentaire au turbo, ni coup de
   caméra à la frappe. Un essai de recul ajouté a augmenté l’écart avec la vidéo et a été retiré.
-- **Caméra ballon**. Cap rattrapé à 10,6/s, inclinaison à 11,5/s. La vue garde l’angle réglé tant que le
-  ballon est entre −18° et +22° environ, puis monte selon `VUE_BALLON`. Le bras plonge un peu
-  plus que la vue, jusqu’à 7° (`BRAS_BALLON`), sans retard. Les plafonds de 5,9 et 3,0 rad/s évitent un demi-tour sec sous le ballon : la vidéo
-  n’atteint jamais ces vitesses, la valeur exacte de Rocket League n’est pas connue.
+- **Caméra ballon**. La vue se tourne vers le ballon avec un retard unique de 9/s, en cap comme en pente (63 % du
+  chemin en un neuvième de seconde). Elle garde l’angle réglé tant que le ballon est à moins de 20° de l’horizon,
+  puis le suit selon `VUE_BALLON`. Le bras a exactement la pente de la vue. C’est le pivot qui monte, sans
+  retard, de 53 cm par radian d’écart entre le ballon et l’horizon (`MONTEE_PIVOT`), au-dessus comme en dessous.
+  Le recul suit la vitesse **dans l’axe du regard** : monter vers un ballon haut allonge le bras, retomber le
+  raccourcit. L’œil reste dans l’axe du ballon à 1 ou 2 cm près. Aucun plafond de vitesse n’apparaît jusqu’à
+  66° de retard. Celui de 12 rad/s ne sert qu’au passage du ballon à la verticale, jamais filmé.
+- **Toit et murs**. L’œil traverse le filet. Le bloquer sous le toit envoyait la voiture en haut de l’image.
 - **Caméra voiture**. Au sol, la vue suit le nez mêlé à la trajectoire, de plus en plus vite après une
   réception. En virage, le bras traîne un peu derrière la vue et la voiture glisse vers l’extérieur.
   Sur un mur, la vue suit la trajectoire à 4,48/s avec 8,5° de roulis. En vol, le bras suit la vitesse à
@@ -25,7 +29,7 @@ dans `arene.gd` (`_afficher`, `_cible_auto`, `_courbe`, `_allonge`). Réglages d
   décollage et y plonge à la réception.
 - **Bascule**. Approche exponentielle à `5,8 × transition`. En quittant le ballon, la vue repart de la
   trajectoire, depuis l’endroit où elle en était si on rebascule vite. En caméra voiture, la vue ballon
-  reste pointée sans retard, et son retard de 10,6/s ne revient qu’en fin de bascule.
+  reste pointée sans retard, et son retard de 9/s ne revient qu’en fin de bascule.
 - **Ballon au zénith**. L’œil est au ras du sol et la voiture sort du cadre par le bas au-delà
   d’environ 55°, comme dans la vidéo.
 
@@ -68,7 +72,7 @@ version 0.1.0.
 | Voiture, en vol ou au mur (entraînement) | 147 | 29,8 px (48,2) | 10,1 px (33,0) | 3,5 % | 2,0 % |
 
 **Limites.** Ce n’est pas identique au pixel près. La vue voiture en vol et sur les murs reste la moins
-fidèle : sur le match, l’écart latéral médian passe de 2,5 à 5,3 px et les pires images en hauteur sont moins bonnes qu’avant.
+fidèle (murs repris depuis, voir [Appuis et murs](#appuis-et-murs)) : sur le match, l’écart latéral médian passe de 2,5 à 5,3 px et les pires images en hauteur sont moins bonnes qu’avant.
 Les flips et les murs se mesurent mal. Ces images ont servi au réglage et l’élargissement supersonique n’a été
 relevé que sur le match, plus une ligne droite dans une troisième vidéo.
 
@@ -79,3 +83,58 @@ Les vidéos et les replays ne sont pas dans le dépôt. Pour rejouer la caméra 
 python outils/trajet_camera.py replay.json trajet.json --terrain
 godot --headless --path . --script res://tests/rejouer_camera.gd -- trajet.json camera.csv 0 150 60
 ```
+
+## Vol avec le ballon
+
+Le 24 décembre, la vue ballon en vol a été recalée. La position de la caméra a été
+résolue sur 1 388 images en vue ballon (voiture et ballon repérés ensemble), ce qui a remplacé quatre réglages par les
+trois lois ci-dessus : bras dans l’axe de la vue, pivot qui monte, recul dans l’axe du regard. L’inclinaison séparée
+du bras et son « serrage » sous un ballon haut étaient des artefacts. Écarts sur une image de 1920 × 1080, médiane
+(9 images sur 10 sous), avant et après, sur toutes les images des deux vidéos :
+
+| En vue ballon | Images voiture / ballon | Hauteur voiture | Hauteur ballon | Ballon de côté |
+|---|---:|---:|---:|---:|
+| En vol | 775 / 1 281 | 5,6 px (31,3) → 3,9 px (10,3) | 5,6 px (19,2) → 2,7 px (10,5) | 1,9 px (7,5) → 1,2 px (4,1) |
+| En vol, ballon à moins de 4 m | 381 / 705 | 5,9 px (24,9) → 3,7 px (9,9) | 6,0 px (20,5) → 3,7 px (13,0) | 2,5 px (9,5) → 1,4 px (5,4) |
+| En vol, au-dessus de 15 m | 76 / 93 | 37,4 px (497) → 2,6 px (5,6) | 22,7 px (163) → 1,9 px (4,3) | 1,0 px (2,2) → 0,8 px (2,2) |
+| Au sol | 765 / 1 502 | 1,4 px (11,5) → 2,1 px (11,1) | 2,5 px (14,1) → 1,6 px (7,5) | 2,4 px (9,2) → 1,2 px (4,5) |
+
+Une moitié des passages n’a pas servi au réglage. Sur ceux-là, en vol : voiture 6,4 px (31,3) → 4,2 px (14,0),
+ballon 7,1 px (23,1) → 4,2 px (15,0).
+
+Deux repères visuels du vol ont été recalés sur les mêmes vidéos :
+
+- **Traînée de turbo** (`sillage.gd`, `_panache`). Position passée de la voiture projetée dans chaque image : les
+  bouffées restent en place, gardent leur taille jusqu’à 0,75 s et ont disparu à 1 s. Les nôtres s’éteignaient à 0,3 s.
+  Elles sont opaques, larges de 17 à 20 cm, sur deux files, et s’émiettent au lieu de pâlir. Même nombre de bouffées
+  à peu près (146 contre 128), 0,23 ms par voiture et par image contre 0,18.
+- **Filet** (`filet.gdshader`). Image redressée dans le plan du mur et du toit : mailles de 16 cm à bords horizontaux, contre
+  64 cm avant. Vues de l’extérieur, elles restent visibles devant la voiture.
+
+**Limites.** Juste après une frappe ou à moins de 2 m du ballon, l’écart du ballon reste de 7 à 13 px : le replay ne date
+pas assez finement le contact. Au sol, la hauteur de la voiture est un peu moins bonne (moins de 1 px en médiane,
+1,6 px sur les images de contrôle). La vue voiture en vol n’a pas été modifiée : un réajustement testé vol par vol ne gagnait que 3 %, avec
+des vols qui empiraient. Il faudrait une vidéo de vols en vue voiture avec son replay.
+
+## Appuis et murs
+
+La caméra tressautait quand la voiture se collait au mur, par exemple sur un wavedash. Le défaut n’existait
+qu’en vue voiture : le pivot basculait de la verticale à la normale du mur environ six fois trop vite. Trois lois dans `arene.gd` :
+
+- le pivot passe d’une orientation à l’autre à 1,8/s (`SUITE_PIVOT`), en une bonne demi-seconde ;
+- à chaque nouvel appui des roues, la poursuite de la vue repart de zéro (`_reprise`) ;
+- en montant au mur roues braquées, la vue finit son virage en 0,1 s (`_elan_axe`).
+
+| Voiture à l’écran, image de 1920 × 1080 | Avant | Maintenant |
+|---|---:|---:|
+| Écart avec la vidéo en quittant le mur (x / y) | 115 / 88 px | 11 / 5 px |
+| Montées au mur, entraînement, 34,97 s et 58,25 s | 107 / 76 et 101 / 50 px | 16 / 5 et 26 / 16 px |
+| Montée au mur, entraînement, 45,7 s | 82 / 28 px | 44 / 51 px |
+| Pire à-coup d’un wavedash au mur | 58 px | 26 px |
+| Quatre wavedashs enchaînés, à-coups de plus de 30 px | 11 | 0 |
+| Quatre wavedashs enchaînés, somme des à-coups | 768 px | 314 px |
+
+**Limites.** Il n’y a que quatre passages au mur dans les vidéos, lus à la main à 8 px près, et aucun wavedash au mur : celui-ci est
+vérifié sur un banc, pas contre Rocket League. La montée à 45,7 s est moins bonne en hauteur. En vol sur le match, l’écart médian
+en hauteur passe de 9,7 à 10,8 px (57 images). Les 0,1 s de fin de virage sont un choix. Les 26 px restants viennent de la vue qui
+suit la vitesse en vol, loi mesurée : ne pas les lisser à l’œil. `tests/test_arene.gd` (`_colle_au_mur`) échoue avec l’ancienne caméra.

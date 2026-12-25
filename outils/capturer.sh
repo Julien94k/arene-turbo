@@ -13,8 +13,10 @@ for s in "$@"; do
 	mkdir -p "$dossier"
 	journal="$dossier/journal.txt"
 	if command -v cygpath >/dev/null; then
+		# Une manette tenue pour un autre jeu agirait aussi dans la fenêtre cachée : SDL n'en ouvre aucune.
 		BUREAU_CACHE_COMMANDE="$(printf '%s\n' "$(cygpath -w "$GODOT")" --path "$(cygpath -w "$RACINE")" res://tests/capture.tscn -- \
-			"--scenario=$s" "--dossier=$(cygpath -m "$dossier")")" SDL_XINPUT_ENABLED=0 SDL_JOYSTICK_HIDAPI=0 \
+			"--scenario=$s" "--dossier=$(cygpath -m "$dossier")")" SDL_XINPUT_ENABLED=0 SDL_JOYSTICK_RAWINPUT=0 SDL_JOYSTICK_HIDAPI=0 SDL_DIRECTINPUT_ENABLED=0 \
+			SDL_JOYSTICK_DIRECTINPUT=0 SDL_JOYSTICK_WGI=0 SDL_JOYSTICK_GAMEINPUT=0 \
 			powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RACINE/outils/bureau_cache.ps1")" 420 > "$journal" 2>&1
 	else
 		ecran=()

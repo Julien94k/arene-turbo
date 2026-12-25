@@ -8,13 +8,11 @@ const Garage := preload("res://arene/garage.gd")
 const Vehicule := preload("res://arene/vehicule.gd")
 const COULEURS: Array[Color] = [Color("2f9bff"), Color("ff7a1c")] # bleus, oranges
 const LAQUES: Array[Color] = [Color("0f55d6"), Color("e8560a")]
-const TUYERES: Array[Vector3] = [Vector3(-0.127, -0.112, 0.725), Vector3(0.127, -0.112, 0.725)]
+const TUYERES: Array[Vector3] = [Vector3(-0.203, -0.103, 0.705), Vector3(0.203, -0.103, 0.705)]
 
 var auto := Node3D.new()
 var balle := MeshInstance3D.new()
 var parc := preload("res://arene/parc.gd").new()
-var spheres: Dictionary:
-	get: return parc.spheres
 var roues: Array[Node3D] = []
 var _roues_arriere: Array[Node3D] = []
 var _sillage := preload("res://arene/sillage.gd").new()
@@ -154,8 +152,6 @@ func _teindre_turbo(temps: float) -> void:
 	var c := Garage.couleur_turbo(_turbo, temps)
 	_sillage.flamme = c
 	_sillage.filet = _sillage.FILET if _turbo == 0 else c.lerp(Color.WHITE, 0.15)
-	var sol := c.srgb_to_linear()
-	parc.piste.set_shader_parameter("couleur_turbo", Vector3(0.12, 0.80, 0.55) if _turbo == 0 else Vector3(sol.r, sol.g, sol.b) * 0.8)
 
 
 ## Au garage, les flammes sortent de la voiture arrêtée.
@@ -165,6 +161,7 @@ func demontrer_turbo(sim: RefCounted, actif: bool) -> void:
 
 
 func reinitialiser_effets() -> void:
+	parc.recharges.oublier()
 	_sillage.effacer()
 	_angles = Vector2.ZERO
 
@@ -218,13 +215,7 @@ func placer(sim: Sim, voiture: Transform3D, ballon: Transform3D, temps: float, v
 	parc.masquer(masquer, auto.position, ballon.origin)
 	balle.transform = ballon
 	parc.ombres.suivre_ballon(ballon.origin)
-	parc.dalles.set_shader_parameter("delais", sim.delais)
-	parc.halo.set_shader_parameter("delais", sim.delais)
-	for i: int in spheres:
-		var sphere: MeshInstance3D = spheres[i]
-		sphere.visible = sim.delais[i] == 0.0
-		sphere.position.y = sim.dalles[i].y + 0.045*sin(temps*3.2+i)
-		sphere.rotation.y = temps*1.7 + i
+	parc.recharges.afficher(sim.delais, temps, delta)
 	var parcours := -sim.vitesse.dot(voiture.basis.z) * delta
 	for i in 2:
 		_angles[i] = wrapf(_angles[i] - parcours / ROUES[i], -PI, PI)
@@ -234,9 +225,7 @@ func placer(sim: Sim, voiture: Transform3D, ballon: Transform3D, temps: float, v
 	if Garage.TURBOS[_turbo][1] == "":
 		_teindre_turbo(temps)
 	_sillage.actualiser(sim, auto.transform, TUYERES, _roues_arriere, temps, delta, passage, balle.position)
-	balle.mesh.material.set_shader_parameter("eclat", _sillage.eclat)
 	parc.piste.set_shader_parameter("axe_auto", Vector2(voiture.basis.z.x, voiture.basis.z.z))
-	parc.piste.set_shader_parameter("turbo", 1.0 if sim.turbo else 0.0)
 	for cle in ["auto", "balle"]:
 		var p := auto.position if cle == "auto" else balle.position
 		parc.piste.set_shader_parameter(cle + "_xz", Vector2(p.x, p.z))

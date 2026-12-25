@@ -13,10 +13,15 @@ const TURQUOISE := Color("52edff")
 const OR := Color("ffbf64")
 const CLAIR := Color("ecf5ff")
 const PALE := Color("aec1dc")
+const JAUNE := Color("fff08c")
+const ECLAT := 0.34
 
 
 var police: Font
 var _affiche := []
+var _montre := -1.0 # réserve affichée, qui rattrape la vraie après une prise
+var _reelle := 0.0
+var _eclat := 9.0 # secondes depuis la dernière prise
 
 
 func _ready() -> void:
@@ -30,25 +35,44 @@ func _texte(p: Vector2, texte: String, couleur := CLAIR, petit := false) -> void
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if petit else 13, couleur)
 
 
+## Après une remise en place, la jauge repart sans grimper ni briller.
+func recaler() -> void:
+	_montre = -1.0
+	_eclat = 9.0
+
+
 ## Ne redessine que si une valeur affichée a changé.
-func actualiser() -> void:
+func actualiser(delta: float) -> void:
 	var scene := get_parent()
 	var sim: RefCounted = scene.sim
+	_suivre(sim, delta)
 	var imperial: bool = scene.reglages.divers["imperial"]
 	var etat := [roundi(sim.vitesse.length() * (2.23694 if imperial else 3.6)), imperial,
-		roundi(sim.reserve), sim.boost_infini, sim.supersonique, _prise(sim), scene.suivi,
+		roundi(_montre), sim.boost_infini, sim.supersonique, ceili(maxf(0.0, ECLAT - _eclat) * 60.0), scene.suivi,
 		scene.vue_arriere, scene.manette, scene.partie != null, scene.manque_place > 0, _cote_ballon(scene)]
 	if etat != _affiche:
 		_affiche = etat
 		queue_redraw()
 
 
-## Une dalle ou une sphère vient d'être ramassée.
-func _prise(sim: RefCounted) -> bool:
-	for i in sim.delais.size():
-		if sim.delais[i] > (10.0 if sim.dalles[i].y > 0 else 4.0) - 0.21:
-			return true
-	return false
+## Seule une recharge ramassée par la voiture du joueur fait monter sa réserve : le chiffre grimpe
+## alors en 0,3 s et l'arc blanchit, comme dans Rocket League.
+func _suivre(sim: RefCounted, delta: float) -> void:
+	_eclat += delta
+	if _montre < 0.0 or sim.boost_infini:
+		_montre = sim.reserve
+	elif sim.reserve > _reelle + 0.3:
+		_eclat = 0.0
+	_reelle = sim.reserve
+	var reste := _reelle - _montre
+	_montre = minf(_reelle, _montre + maxf(reste * (1.0 - exp(-delta / 0.085)), 20.0 * delta))
+
+
+func _couleur_arc(sim: RefCounted) -> Color:
+	var normale := TURQUOISE if sim.supersonique else OR
+	if _eclat >= ECLAT:
+		return normale
+	return Color.WHITE.lerp(JAUNE, smoothstep(0.05, 0.14, _eclat)).lerp(normale, smoothstep(0.16, ECLAT, _eclat))
 
 
 ## Côté vers lequel se trouve le ballon hors champ en vue voiture, 0 s'il est visible.
@@ -85,17 +109,16 @@ func _draw() -> void:
 	_texte(Vector2(17, bas - 5), ("%s Pause" % touche_pause) if scene.partie else "%s Pause  •  %s Replacer" % [touche_pause, touche_rep], PALE, true)
 
 	var centre := Vector2(Jeu.ECRAN.x - 42, bas - 32)
-	var charge := 1.0 if sim.boost_infini else roundf(sim.reserve) / 100.0
+	var charge := 1.0 if sim.boost_infini else roundf(_montre) / 100.0
 	draw_circle(centre, 30, Color(FOND, 0.78), true, -1.0, true)
-	var prise := _prise(sim)
 	var contour := TURQUOISE if sim.supersonique else Color(PALE,0.36)
-	draw_arc(centre, 30, 0, TAU, 80, OR if prise else contour, 2.0 if prise else 1.0, true)
+	draw_arc(centre, 30, 0, TAU, 80, contour, 1.0, true)
 	draw_arc(centre,26,0.78*PI,2.22*PI,96,Color("37435d"),3.5,true)
 	if charge > 0.0:
-		draw_arc(centre,26,0.78*PI,(0.78+1.44*charge)*PI,96,TURQUOISE if sim.supersonique else OR,3.5,true)
-	var texte_boost := "∞" if sim.boost_infini else str(roundi(sim.reserve))
+		draw_arc(centre,26,0.78*PI,(0.78+1.44*charge)*PI,96,_couleur_arc(sim),3.5,true)
+	var texte_boost := "∞" if sim.boost_infini else str(roundi(_montre))
 	var largeur := police.get_string_size(texte_boost, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	_texte(centre + Vector2(-roundf(largeur * 0.5), -1), texte_boost, OR if prise else CLAIR)
+	_texte(centre + Vector2(-roundf(largeur * 0.5), -1), texte_boost, CLAIR)
 	_texte(centre + Vector2(-14, 10), "TURBO", OR, true)
 	var vitesse := "%d km/h" % roundi(sim.vitesse.length() * 3.6)
 	if reglages.divers["imperial"]:
