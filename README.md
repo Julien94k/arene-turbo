@@ -15,7 +15,7 @@ Unofficial, not affiliated with Psyonix or Epic Games. Code and docs are in Fren
 - **Matchs du 1 contre 1 au 3 contre 3**, de Bronze à Légende +, avec les réseaux de
   [ByteBotpack](https://github.com/SubparN0va/ByteBotpack). Ni Python ni connexion.
 - **Replay des buts et tableau des scores**, avec des points comptés comme dans Rocket League ([détail](docs/technique.md#points-et-tableau-des-scores)).
-- **Caméra réglable**, dont les lois ont été mesurées sur des vidéos de jeu ([détail](docs/camera.md)).
+- **Caméra réglable**, dont les lois ont été mesurées image par image dans Rocket League ([détail](docs/camera.md)).
 - **Garage** : 12 stickers calculés par shader, deux couleurs de peinture, 12 couleurs de turbo.
 - **Images et sons fabriqués par des scripts** du dépôt.
 

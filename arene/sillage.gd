@@ -34,6 +34,12 @@ var _dessin := false
 var _bulle := MeshInstance3D.new()
 var _age_bulle := 1.0
 var _centre_bulle := Vector3.ZERO
+var _onde := MeshInstance3D.new()
+var _age_onde := 1.0
+var _duree_onde := 0.85
+var _centre_onde := Vector3.ZERO
+var _ampleur_onde := 1.0
+var _teinte_onde := Color.WHITE
 var _genre := &""
 var _a_lancer := &""
 var _age_jet := 1.0
@@ -43,6 +49,7 @@ var _prechauffe := 3
 ## Flamme du turbo. Les bots ont celle de leur équipe et des bouffées plus rares au loin.
 var flamme := MENTHE
 var filet := FILET ## traînée des roues en supersonique
+var teinte_tir := Color(0.14, 0.56, 1.0) ## couleur d'équipe de la traînée du ballon
 var tirage := 0.0 ## vitesse ajoutée aux bouffées pour montrer le turbo à l'arrêt, au garage
 var intervalle := INTERVALLE
 var _eclats: Array[Dictionary] = []
@@ -88,6 +95,18 @@ func _ready() -> void:
 	_bulle.mesh = boule
 	_bulle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bulle)
+	var choc := SphereMesh.new()
+	choc.radius = 1.0
+	choc.height = 2.0
+	choc.radial_segments = 40
+	choc.rings = 20
+	var mat_choc := ShaderMaterial.new()
+	mat_choc.shader = preload("res://arene/onde.gdshader")
+	choc.material = mat_choc
+	_onde.mesh = choc
+	_onde.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_onde.visible = false
+	add_child(_onde)
 
 
 func effacer() -> void:
@@ -102,6 +121,8 @@ func effacer() -> void:
 	_a_lancer = &""
 	_age_jet = 1.0
 	_age_bulle = 1.0
+	_age_onde = 1.0
+	_onde.visible = false
 	_age_disque = 1.0
 	for trace in _traces + _filets + _ondes:
 		trace.clear()
@@ -132,19 +153,48 @@ func frapper(point: Vector3, normale: Vector3, force: float, elan := Vector3.ZER
 				"vie": _rng.randf_range(0.10, 0.22), "age": 0.0})
 
 
-## But ou démolition : boule de feu, éclats à la couleur de l'équipe et fumée.
+## But ou démolition : onde de choc, boule de feu, éclats à la couleur de l'équipe et fumée en volutes.
 func exploser(p: Vector3, couleur: Color, ampleur := 1.0) -> void:
-	for i in roundi(70 * ampleur):
+	_age_onde = 0.0
+	_duree_onde = 0.95 if ampleur > 1.0 else 0.42
+	_centre_onde = p
+	_ampleur_onde = ampleur
+	_teinte_onde = couleur
+	for i in roundi(85 * ampleur):
 		var dir := Vector3(_rng.randfn(), _rng.randfn() + 0.35, _rng.randfn()).normalized()
-		_eclats.append({"p": p, "v": dir * _rng.randf_range(7, 30) * ampleur, "age": 0.0, "vie": _rng.randf_range(0.45, 1.1),
-			"taille": _rng.randf_range(0.03, 0.09) * ampleur, "c": couleur.lerp(Color.WHITE, _rng.randf_range(0.0, 0.55))})
-	for i in roundi(34 * ampleur):
-		var dir := Vector3(_rng.randfn(), _rng.randfn() + 0.3, _rng.randfn()) * 0.6
-		_fumees.append({"p": p + dir * ampleur, "v": dir * 5.0 * ampleur, "age": 0.0, "vie": _rng.randf_range(0.5, 1.2),
-			"taille": _rng.randf_range(0.9, 2.2) * ampleur, "angle": _rng.randf_range(0, TAU), "c": couleur})
+		_eclats.append({"p": p, "v": dir * _rng.randf_range(8, 34) * ampleur, "age": 0.0, "vie": _rng.randf_range(0.45, 1.25),
+			"taille": _rng.randf_range(0.032, 0.095) * ampleur, "long": _rng.randf_range(0.055, 0.095),
+			"c": couleur.lerp(Color.WHITE, _rng.randf_range(0.10, 0.65))})
+	for i in roundi(38 * ampleur):
+		var dir := Vector3(_rng.randfn(), _rng.randfn() + 0.35, _rng.randfn()) * 0.62
+		var sombre := i % 3 == 0
+		_fumees.append({"p": p + dir * ampleur, "v": dir * (5.8 if not sombre else 3.8) * ampleur, "age": 0.0,
+			"vie": _rng.randf_range(0.55, 1.35), "taille": _rng.randf_range(0.95, 2.4) * ampleur,
+			"angle": _rng.randf_range(0, TAU), "c": couleur, "sombre": sombre, "u": 60.0 + 2.0 * _rng.randi_range(0, 7)})
 
 
 func _explosion(delta: float) -> void:
+	if _age_onde < _duree_onde or _prechauffe > 0:
+		_onde.visible = true
+		if _age_onde < _duree_onde:
+			_age_onde += delta
+			var t_onde := clampf(_age_onde / _duree_onde, 0.0, 1.0)
+			var r_onde := (0.6 + (11.5 if _ampleur_onde > 1.0 else 4.2) * pow(t_onde, 0.55)) * _ampleur_onde * 0.55
+			_onde.transform = Transform3D(Basis.from_scale(Vector3.ONE * r_onde), _centre_onde)
+			_onde.mesh.material.set_shader_parameter("couleur", _teinte_onde)
+			_onde.mesh.material.set_shader_parameter("progres", t_onde)
+			# Anneau lumineux balayant le sol ou l'entrée de la cage.
+			var r_anneau := (0.8 + 13.0 * pow(t_onde, 0.60)) * _ampleur_onde * 0.55
+			var alpha_a := (1.0 - smoothstep(0.15, 0.95, t_onde)) * 0.95
+			if _ampleur_onde > 1.0:
+				_plaque(_centre_onde, Vector3.RIGHT * r_anneau, Vector3.UP * r_anneau, Color(_teinte_onde, alpha_a), 104.0)
+			else:
+				_plaque(_centre_onde + Vector3.UP * 0.15, Vector3.RIGHT * r_anneau, Vector3.BACK * r_anneau, Color(_teinte_onde, alpha_a), 104.0)
+		else:
+			_onde.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.01), Vector3.ZERO)
+			_onde.mesh.material.set_shader_parameter("progres", 1.0)
+	else:
+		_onde.visible = false
 	for i in range(_fumees.size() - 1, -1, -1):
 		var e := _fumees[i]
 		e.age += delta
@@ -152,8 +202,12 @@ func _explosion(delta: float) -> void:
 		if t >= 1.0:
 			_fumees.remove_at(i)
 			continue
-		var p: Vector3 = e.p + e.v * e.age * (1.0 - 0.4 * t)
-		_nuage(p, e.taille * (0.5 + t), Color(Color.WHITE.lerp(e.c, minf(1.0, t * 5.0)), 0.5 * pow(1.0 - t, 1.6)), e.angle + t * 0.6)
+		var p: Vector3 = e.p + e.v * e.age * (1.0 - 0.45 * t)
+		if e.sombre:
+			var gris: Color = e.c.lerp(Color(0.16, 0.15, 0.18), 0.72)
+			_nuage(p, e.taille * (0.55 + 1.15 * t), Color(gris, 0.52 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.35, 1.0, t))), e.angle + t * 0.5, e.u)
+		else:
+			_nuage(p, e.taille * (0.45 + 1.05 * t), Color(Color.WHITE.lerp(e.c, minf(1.0, t * 4.5)), 0.58 * pow(1.0 - t, 1.5)), e.angle + t * 0.6)
 	for i in range(_eclats.size() - 1, -1, -1):
 		var e := _eclats[i]
 		e.age += delta
@@ -298,25 +352,33 @@ func _souffle_saut(sim: RefCounted, rep: Transform3D, delta: float) -> void:
 
 
 func _trace_ballon(centre: Vector3, vitesse: float, delta: float) -> void:
-	# La traînée des tirs rapides garde la courbure du trajet sur un rebond.
-	const DUREE_TIR := 0.14
-	_duree_tir = maxf(0.0, _duree_tir-delta)
+	# Traînée lumineuse aux couleurs du camp qui vient de frapper le ballon, en double ruban (halo + cœur).
+	const DUREE_TIR := 0.30
+	_duree_tir = maxf(0.0, _duree_tir - delta)
 	for point in _trainee:
 		point.age += delta
 	while not _trainee.is_empty() and _trainee[0].age >= DUREE_TIR:
 		_trainee.pop_front()
-	if _duree_tir > 0.0 and vitesse > 15.0:
+	if _duree_tir > 0.0 and vitesse > 13.5:
 		if not _trainee.is_empty() and centre.distance_to(_trainee.back().p) > 4.0:
 			_trainee.clear()
-		_trainee.append({"p": centre, "age": 0.0, "alpha": smoothstep(15,23,vitesse)*smoothstep(0,0.25,_duree_tir)})
+		_trainee.append({"p": centre, "age": 0.0, "c": teinte_tir,
+			"alpha": smoothstep(13.5, 22.0, vitesse) * smoothstep(0.0, 0.25, _duree_tir)})
 	for i in range(1, _trainee.size()):
-		var a := _trainee[i-1]
+		var a := _trainee[i - 1]
 		var b := _trainee[i]
-		var fa: float = 1.0-a.age/DUREE_TIR
-		var fb: float = 1.0-b.age/DUREE_TIR
-		var cote: Vector3 = (b.p-a.p).cross(_oeil-a.p).normalized() * 0.74
-		_segment(a.p,b.p,cote*fa,cote*fb,Color(0.07,0.28,1.0,0.38*fa*a.alpha),
-				Color(0.07,0.28,1.0,0.38*fb*b.alpha))
+		var fa: float = pow(1.0 - a.age / DUREE_TIR, 1.25)
+		var fb: float = pow(1.0 - b.age / DUREE_TIR, 1.25)
+		var axe: Vector3 = (b.p - a.p).cross(_oeil - a.p).normalized()
+		var ca: Color = a.c
+		var cb: Color = b.c
+		# Halo coloré large autour de la trajectoire.
+		_segment(a.p, b.p, axe * 0.84 * fa, axe * 0.84 * fb,
+			Color(ca, 0.34 * fa * a.alpha), Color(cb, 0.34 * fb * b.alpha), -1.5)
+		# Ruban central plus vif à cœur clair.
+		_segment(a.p, b.p, axe * 0.42 * fa, axe * 0.42 * fb,
+			Color(ca.lerp(Color.WHITE, 0.28), 0.56 * fa * a.alpha),
+			Color(cb.lerp(Color.WHITE, 0.28), 0.56 * fb * b.alpha))
 
 
 func _frappe(delta: float) -> void:
@@ -422,10 +484,11 @@ func _panache(rep: Transform3D, sorties: Array[Vector3], actif: bool, delta: flo
 			continue
 		# L'air arrête la bouffée en un dixième de seconde. Au garage, elle file pour montrer le jet.
 		var course: float = (1.0 - exp(-e.frein * age)) / e.frein if e.frein > 0.0 else age
-		# Juste derrière la voiture, il n'y a que le dard : la bouffée apparaît en un dixième de seconde.
-		var naissance := smoothstep(0.0, 0.13, age) if tirage == 0.0 else 1.0
-		_nuage(e.p + e.v * course, e.taille * (0.25 + 0.75 * naissance),
-			Color(flamme, maxf(0.55 * (1.0 - naissance), smoothstep(0.30, 1.0, age / e.vie))), e.angle, e.u)
+		# Juste derrière la voiture, la bouffée gonfle en 0,09 s puis s'élargit légèrement en se dissipant.
+		var naissance := smoothstep(0.0, 0.09, age) if tirage == 0.0 else 1.0
+		var vie_t: float = age / e.vie
+		_nuage(e.p + e.v * course, e.taille * (0.30 + 0.72 * naissance + 0.24 * vie_t),
+			Color(flamme, maxf(0.45 * (1.0 - naissance), smoothstep(0.26, 1.0, vie_t))), e.angle + 0.35 * vie_t, e.u)
 
 
 ## Traits d'air immobiles que la voiture dépasse : ils naissent devant elle et s'étirent dans le sens de la course.
@@ -555,10 +618,11 @@ func actualiser(sim: RefCounted, rep: Transform3D, sorties: Array[Vector3], roue
 			_plaque(foyer, rep.basis.x * 0.036, rep.basis.y * 0.036, Color(flamme, _feux), 100.0)
 			_plaque(rep * ECHAPPEMENTS[i], rep.basis.x * 0.029, rep.basis.y * 0.0095, Color(flamme, _feux), 102.0)
 		if _poussee > 0.0:
-			# Le dard du turbo change de longueur à chaque instant.
-			var dard := rep.basis.z * (0.16 + 0.11 * sin(temps * 61.0 + i * 2.1) + 0.05 * sin(temps * 97.0 + i))
+			# Le dard du turbo change de longueur à chaque instant, entouré d'un halo plus doux vers les bouffées.
+			var dard := rep.basis.z * (0.22 + 0.12 * sin(temps * 61.0 + i * 2.1) + 0.05 * sin(temps * 97.0 + i))
 			var r := dard.cross(_oeil - foyer).normalized()
-			_segment(foyer, foyer + dard, r * 0.024, r * 0.004, Color(flamme, _poussee), Color(flamme, 0.0))
+			_segment(foyer, foyer + dard * 1.25, r * 0.055, r * 0.016, Color(flamme, _poussee * 0.42), Color(flamme, 0.0), -1.5)
+			_segment(foyer, foyer + dard, r * 0.025, r * 0.004, Color(flamme, _poussee), Color(flamme, 0.0))
 		var roue := rep * (roues[i].position + Vector3(0, -0.074, 0.116))
 		_roue(_traces[i], roue, trace, delta, filet, 0.021, DUREE, 0.8, -1.5)
 		# Presque droit, avec une pointe de temps en temps.

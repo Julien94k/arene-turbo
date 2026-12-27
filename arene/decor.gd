@@ -33,15 +33,15 @@ func _ready() -> void:
 	ciel.set_shader_parameter("panorama", PANORAMA)
 	env.sky.sky_material = ciel
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("a9c8e8")
-	env.ambient_light_energy = 0.36
+	env.ambient_light_color = Color("b2d2ee")
+	env.ambient_light_energy = 0.41
 	monde.environment = env
 	add_child(monde)
 	# Soleil devant et à droite depuis le but bleu, comme l'ombre de la voiture à l'engagement.
 	var soleil := DirectionalLight3D.new()
 	soleil.basis = Basis.looking_at(Vector3(-0.57, -0.77, 0.30))
-	soleil.light_color = Color("fff0d0")
-	soleil.light_energy = 1.02
+	soleil.light_color = Color("fff3da")
+	soleil.light_energy = 1.10
 	soleil.shadow_enabled = true
 	# Seules la voiture et les sphères passent ici ; le stade est dans ombres.gd.
 	soleil.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

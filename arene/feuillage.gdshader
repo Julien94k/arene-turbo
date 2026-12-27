@@ -25,9 +25,9 @@ void fragment() {
 		discard;
 	}
 	vec4 t = texture(feuilles, UV);
-	// Compenser l'amincissement des feuilles dans les réductions.
-	float a = (t.a - 0.42) / max(fwidth(t.a), 0.0001) + 0.5;
+	// Compenser l'amincissement des feuilles dans les réductions tout en gardant les trouées du ciel.
+	float a = (t.a - 0.44) / max(fwidth(t.a), 0.0001) + 0.5;
 	if (a < 0.5) discard;
-	float brume = 0.45 * smoothstep(50.0, 230.0, vue);
-	ALBEDO = mix(t.rgb * mix(vec3(0.92, 0.98, 0.84), vec3(1.16, 1.06, 0.92), reglage.y), srgb(168.0, 200.0, 190.0), brume);
+	float brume = 0.48 * smoothstep(48.0, 210.0, vue);
+	ALBEDO = mix(t.rgb * mix(vec3(0.90, 0.98, 0.92), vec3(1.12, 1.06, 0.94), reglage.y), srgb(174.0, 214.0, 216.0), brume);
 }

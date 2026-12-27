@@ -9,8 +9,8 @@ const HAUTEUR := 20.48
 const POTEAU := 8.92755
 const BARRE := 6.42775
 const PROFONDEUR := 8.8
-# Congé estimé sur la vue de face, commun au filet, au cadre et aux collisions.
-const ARRONDI_BUT := 1.28
+# Congé mesuré sur des vues de face du jeu, commun au filet, au cadre et aux collisions.
+const ARRONDI_BUT := 1.02
 const SEGMENTS_BUT := 8
 const RAYON_FOND := BARRE * 0.5
 const DEBUT_FOND := PROFONDEUR - RAYON_FOND
@@ -76,14 +76,15 @@ static func _quadrant() -> Array:
 		var t := float(j) / COIN_SEG
 		var r := lerpf(RAMPE, RAMPE_FOND, smoothstep(0.0, 1.0, t))
 		liste.append([_bezier(q0, q1, q2, q3, t), _bezier_normale(q0, q1, q2, q3, t), r])
-	# Ligne droite du fond : x = COIN_X0 -> 12.80 (5 segments).
-	var x_raccord := 12.8
+	# Ligne droite du fond : x = COIN_X0 -> x_raccord (5 segments).
+	var x_raccord := POTEAU + 1.45
 	for j in range(1, 6):
 		liste.append([Vector2(lerpf(COIN_X0, x_raccord, j / 5.0), LONGUEUR), Vector2(0.0, -1.0), RAMPE_FOND])
-	# Raccord progressif vers le poteau de cage : x = 12.80 -> POTEAU.
-	for j in range(1, 5):
-		var x := lerpf(x_raccord, POTEAU, j / 4.0)
-		var r := RAMPE_FOND * smoothstep(POTEAU, x_raccord, x)
+	# Raccord courbe court vers le poteau de cage : la rampe reste pleine jusqu'à ~1,45 m du montant.
+	for j in range(1, 7):
+		var u := j / 6.0
+		var x := lerpf(x_raccord, POTEAU, u)
+		var r := RAMPE_FOND * pow(maxf(0.0, 1.0 - u * u), 0.65)
 		liste.append([Vector2(x, LONGUEUR), Vector2(0.0, -1.0), r])
 	return liste
 

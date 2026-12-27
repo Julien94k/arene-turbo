@@ -21,12 +21,14 @@ void fragment() {
 	float pli = sin(PI * s) * (0.75 + 0.25 * sin(s * 9.0 - age * 60.0));
 	vec3 fond = textureLod(ecran, SCREEN_UV - sens * pli * 0.30 * onde * echelle, 0.0).rgb;
 
-	// Voile saumon pendant deux images à peine, plus dense au centre, sans liseré : la pelouse se voit au travers.
+	// Voile saumon pendant deux images à peine, fondu doucement vers l'extérieur pour éviter un disque dur.
 	float feu = 1.0 - smoothstep(0.042, 0.062, age);
 	float chaud = 1.0 - smoothstep(0.010, 0.045, age);
-	vec3 teinte = mix(vec3(0.78, 0.47, 0.27), vec3(0.86, 0.48, 0.28), chaud);
-	float stries = 0.92 + 0.08 * sin(atan(local.z, local.x) * 7.0 + 3.0 * local.y + sin(s * 11.0));
-	float densite = feu * (1.0 - smoothstep(0.72, 1.0, s)) * 0.80 * stries;
+	vec3 teinte = mix(vec3(0.78, 0.47, 0.27), vec3(0.88, 0.50, 0.29), chaud);
+	float angle = atan(local.z, local.x);
+	float stries = 0.86 + 0.14 * sin(angle * 9.0 + 3.0 * local.y + sin(s * 12.0));
+	float bord_doux = pow(1.0 - smoothstep(0.22, 1.0, s), 1.35);
+	float densite = feu * bord_doux * 0.82 * stries;
 	ALBEDO = mix(fond, teinte, densite);
-	ALPHA = max(onde * smoothstep(1.0, 0.94, s), densite);
+	ALPHA = max(onde * smoothstep(1.0, 0.88, s), densite);
 }

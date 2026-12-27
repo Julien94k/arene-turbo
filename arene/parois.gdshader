@@ -37,29 +37,29 @@ void fragment() {
 		vec3 t = texture(metal, plan / 2.9).rgb;
 		base *= 0.80 + 0.24 * t.r + 0.14 * (t.b - 0.5);
 		vec3 r = reflect(-oeil, n);
-		vec3 ciel = mix(srgb(78.0, 96.0, 62.0), srgb(176.0, 216.0, 226.0), smoothstep(-0.10, 0.08, r.y));
-		ciel = mix(ciel, srgb(40.0, 96.0, 132.0), smoothstep(0.12, 0.75, r.y));
-		float f = pow(1.0 - clamp(dot(n, oeil), 0.0, 1.0), 3.0);
-		lumiere = ciel * poli * (0.16 + 0.35 * f) + vec3(1.0, 0.93, 0.78) * poli * pow(max(0.0, dot(r, normalize(vec3(0.57, 0.77, -0.30)))), 24.0);
+		vec3 ciel = mix(srgb(84.0, 108.0, 72.0), srgb(184.0, 224.0, 232.0), smoothstep(-0.10, 0.08, r.y));
+		ciel = mix(ciel, srgb(50.0, 110.0, 146.0), smoothstep(0.12, 0.75, r.y));
+		float f = pow(1.0 - clamp(dot(n, oeil), 0.0, 1.0), 2.8);
+		lumiere = ciel * poli * (0.18 + 0.38 * f) + vec3(1.0, 0.94, 0.80) * poli * pow(max(0.0, dot(r, normalize(vec3(0.57, 0.77, -0.30)))), 24.0);
 	} else if (genre < 1.5) {
-		lumiere = base * 0.55;
-		base *= 0.5;
+		lumiere = base * 0.70;
+		base *= 0.55;
 	} else if (genre < 2.5) {
-		base = texture(images, UV2).rgb * 0.92;
-		lumiere = base * 0.16;
+		base = texture(images, UV2).rgb * 1.02;
+		lumiere = base * 0.22;
 	} else {
 		// Dalles hexagonales au pied du mur, puis prairie.
 		vec3 t = texture(metal, monde.xz / 11.0).rgb;
 		vec3 g = texture(herbe, monde.xz / 5.3).rgb;
 		vec3 g2 = texture(metal, monde.xz / 61.0).rgb;
-		vec3 pierre = srgb(196.0, 204.0, 200.0) * (0.45 + 0.65 * t.r) * mix(0.35, 1.0, t.g);
-		vec3 pre = mix(srgb(62.0, 74.0, 36.0), srgb(136.0, 138.0, 72.0), clamp(0.6 * g.r + 0.9 * g2.r - 0.2, 0.0, 1.0));
+		vec3 pierre = srgb(206.0, 214.0, 210.0) * (0.48 + 0.62 * t.r) * mix(0.38, 1.0, t.g);
+		vec3 pre = mix(srgb(68.0, 88.0, 42.0), srgb(144.0, 154.0, 82.0), clamp(0.6 * g.r + 0.9 * g2.r - 0.2, 0.0, 1.0));
 		base = mix(pierre, pre, smoothstep(0.35, 0.65, COLOR.r + 0.5 * (g.g - 0.5)));
 	}
-	float brume = 0.50 * smoothstep(55.0, 260.0, vue);
+	float brume = 0.52 * smoothstep(52.0, 240.0, vue);
 	ALBEDO = base * (1.0 - brume);
 	NORMAL = normalize(mat3(VIEW_MATRIX) * n);
 	// Les faces à l'ombre d'elles-mêmes n'ont rien à lire.
 	libre = dot(n, SOLEIL) > 0.0 ? soleil_recu(ombre_fixe(monde, n), ombre_balle(monde)) : 0.0;
-	EMISSION = lumiere * (1.0 - brume) + srgb(168.0, 200.0, 196.0) * brume * 0.8;
+	EMISSION = lumiere * (1.0 - brume) + srgb(174.0, 214.0, 222.0) * brume * 0.85;
 }

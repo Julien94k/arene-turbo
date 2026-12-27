@@ -16,6 +16,6 @@ void fragment() {
 	float fuseau = smoothstep(0.70, 0.93, phase) * (1.0 - smoothstep(0.93, 1.0, phase));
 	float trait = 1.0 - smoothstep(0.01, 0.08, abs(fract(case_angle) - 0.5));
 	float impulsion = sin(passage * PI) * passage;
-	float vent = trait * fuseau * step(0.52, alea) * (0.05 * intensite + 0.27 * impulsion);
-	COLOR = vec4(0.69, 0.89, 1.0, bord * (vent + 0.035 * impulsion));
+	float vent = trait * fuseau * step(0.50, alea) * (0.085 * intensite + 0.38 * impulsion);
+	COLOR = vec4(0.72, 0.91, 1.0, bord * (vent + 0.045 * impulsion));
 }

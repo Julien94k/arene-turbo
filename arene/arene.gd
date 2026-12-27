@@ -37,27 +37,30 @@ var manque_place := 0.0
 var manette := false
 var vue_arriere := false
 
-var _axe_auto := Vector3.FORWARD  # direction du bras en caméra voiture
-var _vue_auto := Vector3.FORWARD  # direction de la vue : en vol, elle suit le bras avec retard
-var _suite_vue := 0.0             # vivacité de ce suivi
-var _traine := 0.0                # décalage latéral du bras en virage, en radians
-var _elargi := 0.0                # élargissement du champ en supersonique, de 0 à 1
-var _reprise := 0.0               # vivacité du cap, croît avec le temps passé au sol
-var _vit_axe := Vector3.ZERO      # vitesse de rotation de _axe_auto
-var _elan_axe := Vector3.ZERO     # celle qu'il avait au pied du mur, prolongée un instant
-var _appui := 0                   # 0 en vol, 1 au sol, 2 sur un mur ou au plafond
-var _normale := Vector3.UP        # axe du pivot : vertical, ou normale du mur
+var _axe_auto := Vector3.FORWARD  # direction du regard en caméra voiture
+var _decal_auto := Vector3.ZERO   # décalage 3D du foyer par rigidité (car cam)
+var _normale := Vector3.UP        # normale lissée du pivot (sol / mur / plafond)
+var _poids_sol := 1.0             # transition air <-> sol (InterpToGroundRate / InterpToAirRate)
 var _roulis := 0.0
-var _recul_auto := 0.0
 var _cap_balle := 0.0
 var _vue_balle := 0.0
-var _montee := 0.0                # le pivot monte quand le ballon quitte l'horizon, en caméra ballon
+var _montee := 0.0                # le pivot monte avec l'élévation du ballon, en caméra ballon
 var _recul_balle := 0.0
+var _fov_h := 110.0               # champ horizontal actif (lissé vers +5° vitesse / +10° supersonique)
 var _centre_prec := Vector3.ZERO
 var _ballon_prec := Vector3.ZERO
-var _poids_ballon := 1.0
 var _suivi_prec := true
-var _ecart_caps := 0.0
+var _trans_duree := 0.0           # durée de la bascule VTBlend_EaseOut en cours
+var _trans_reste := 0.0
+var _snap_foyer := Vector3.ZERO
+var _snap_dist := 2.7
+var _snap_cap := 0.0
+var _snap_pente := 0.0
+var _snap_fov := 110.0
+var _dernier_foyer := Vector3.ZERO
+var _dernier_dist := 2.7
+var _dernier_cap := 0.0
+var _dernier_pente := 0.0
 var _regard_x := 0.0
 var _regard_y := 0.0
 var _arriere := 0.0
@@ -169,9 +172,10 @@ func _recaler() -> void:
 	son.taire()
 	manque_place = 0.0
 	_reste = 0.0
-	_ecart_caps = 0.0
 	_cap_balle = 0.0
-	_poids_ballon = 1.0 if suivi else 0.0
+	_trans_duree = 0.0
+	_trans_reste = 0.0
+	_suivi_prec = suivi
 	_regard_x = 0.0
 	_regard_y = 0.0
 	_arriere = 0.0
@@ -251,6 +255,8 @@ func _sur_propulsion(genre: StringName) -> void:
 
 
 func _sur_frappe(_point: Vector3, _normale: Vector3, impact: float, _elan: Vector3, place: int) -> void:
+	var camp := 0 if place <= 0 or place - 1 >= sim.autres.size() else int(sim.autres[place - 1].equipe)
+	decor._sillage.teinte_tir = decor.COULEURS[camp]
 	son.frapper(impact, _sujet().position.distance_to(sim.ballon) - 1.2 if place != _place_vue else 0.0)
 	if place == 0:
 		var force := clampf(impact / 22.0, 0.0, 1.0)
@@ -625,19 +631,31 @@ func fov_vertical(fov_horizontal: float) -> float:
 	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_horizontal * 0.5)) / aspect))
 
 
-# Lois de la caméra de Rocket League, mesurées image par image sur deux vidéos de jeu et leurs
-# replays (docs/camera.md). L'œil est au bout d'un bras droit qui part d'un pivot
-# placé à la hauteur réglée au-dessus de la voiture, et il regarde dans l'axe de ce bras.
-# Caméra ballon, en degrés : la vue reste à l'angle réglé tant que la balle est à moins
-# d'une vingtaine de degrés de l'horizon. VUE_BALLON est donnée pour l'angle de -3° de la vidéo.
+# Lois de la caméra de Rocket League, calibrées sur 16 941 images exactes enregistrées en jeu
+# libre via BakkesMod + constantes internes CameraStateCarWrapper / CameraWrapper (docs/camera.md).
+# Caméra ballon, en degrés : la vue reste à l'angle réglé tant que la balle est à moins d'une
+# vingtaine de degrés de l'horizon. VUE_BALLON est donnée pour l'angle de -3° de référence.
 const ELEVATIONS: Array[float] = [-85, -70, -60, -50, -40, -35, -30, -25, -20, -10, 0, 10, 20, 25, 30, 35, 40, 45, 60, 85]
 const VUE_BALLON: Array[float] = [-77.3, -61.3, -50.6, -42.9, -33.6, -18.3, -13, -5.7, -3.3, -3, -3, -3, -2, 1.4, 8.3, 15.7, 26.3, 35.5, 47.8, 68.6]
-# Le pivot monte de 53 cm par radian d'écart entre le ballon et l'horizon, au-dessus comme en dessous.
-const MONTEE_PIVOT := 0.53
-# Retard de la caméra ballon, le même en cap et en pente : 63 % du chemin en un neuvième de seconde.
-const SUITE_BALLON := 9.0
-# Vue voiture : le pivot passe de la verticale à la normale du mur, et retour, en une bonne demi-seconde.
-const SUITE_PIVOT := 1.8
+# Montée du pivot en vue ballon (0,5222 m/rad d'élévation depuis car + hauteur ; écart médian 0,5 mm).
+const MONTEE_PIVOT := 0.5222
+# Retard de la caméra ballon en cap et en pente (8,5/s ; écart médian 0,013° en cap).
+const SUITE_BALLON := 8.5
+# Stiffness / rigidité : décalage 0,05 * (1 - rigidité) * v à 4,0/s (écart médian 1,1 mm).
+const COEF_RIGIDITE := 0.05
+const SUITE_RIGIDITE := 4.0
+# Constantes internes CameraState_Car_TA (InterpToGroundRate = 2, InterpToAirRate = 4, FOV = 25 / 40°/s).
+const TAUX_SOL := 2.0
+const TAUX_AIR := 4.0
+const TAUX_FOV := 25.0
+const TAUX_FOV_SUPER := 40.0
+# Laisse aérienne en caméra voiture (mètres) et limite de tangage sur mur/en l'air (±65°).
+const LAISSE_AIR_H := 8.0
+const LAISSE_AIR_V := 7.5
+const LIMITE_PENTE := deg_to_rad(65.0)
+# Part de la normale du mur retenue par le pivot et sa vitesse d'approche.
+const PART_NORMALE_MUR := 0.45
+const SUITE_PIVOT := 2.5
 
 
 func _courbe(reperes: Array[float], valeurs: Array[float], angle: float) -> float:
@@ -648,18 +666,11 @@ func _courbe(reperes: Array[float], valeurs: Array[float], angle: float) -> floa
 	return deg_to_rad(remap(e, reperes[i-1], reperes[i], valeurs[i-1], valeurs[i]))
 
 
-# L'œil s'arrête à 12 cm du sol, sans à-coup.
+# L'œil s'arrête à 15 cm du sol (constante exacte Rocket League : 15 uu).
 func _butee(y: float) -> float:
-	var marge := 0.12
+	var marge := 0.15
 	var u := clampf(y / (2.0 * marge), 0.0, 1.0)
 	return y if u >= 1.0 else marge + marge * u * u
-
-
-# Allongement du bras, proportionnel à la vitesse vers l'avant de la vue, le même dans les deux
-# caméras. Il raccourcit, en plus doux, quand la voiture vient vers la caméra.
-func _allonge(v: float, souplesse: float) -> float:
-	var course := 0.0447 * souplesse * absf(v)
-	return course if v >= 0.0 else -minf(0.6 * course, 0.5)
 
 
 func _cap_de(v: Vector3) -> float:
@@ -670,33 +681,34 @@ func _axe_vue(cap: float, pente: float) -> Vector3:
 	return Vector3(-sin(cap) * cos(pente), sin(pente), -cos(cap) * cos(pente))
 
 
-# Direction que vise la caméra voiture. Au sol elle suit le nez, sur un mur la trajectoire,
-# en vol la vitesse. `chute` est l'angle réglé, ramené à la longueur courante du bras.
-func _cible_auto(voiture: Transform3D, chute: float) -> Vector3:
-	var vu := _sujet()
-	var v: Vector3 = vu.vitesse
-	var vitesse := v.length()
-	if not vu.au_sol:
-		if vitesse < 0.05:
-			return _axe_auto
-		return Vector3(v.x, v.y * 0.51, v.z).normalized()
-	var n := voiture.basis.y
+func _borner_pente(v: Vector3, secours := Vector3.ZERO) -> Vector3:
+	var p := asin(clampf(v.y, -1.0, 1.0))
+	if absf(p) <= LIMITE_PENTE:
+		return v
+	var h := Vector2(v.x, v.z)
+	if h.length() < 0.2 and secours.length() > 0.05:
+		h = Vector2(secours.x, secours.z)
+	if h.length() < 0.001:
+		return v
+	h = h.normalized()
+	var pc := signf(p) * LIMITE_PENTE
+	return Vector3(h.x * cos(pc), sin(pc), h.y * cos(pc))
+
+
+func _axe_depart_auto(voiture: Transform3D, angle_rad: float, secours_cap: float) -> Vector3:
 	var nez := -voiture.basis.z
-	var glisse := (v - n * v.dot(n)).normalized()
-	var avance := v.dot(nez) > 0.0
-	if n.y > 0.95:
-		var poids := 0.64 * pow(minf(vitesse / 14.0, 1.2), 2.0) if avance else 0.0
-		var d := nez.lerp(glisse, poids)
-		d.y = 0.0
-		d = d.normalized()
-		d.y = chute
-		return d
-	var direction := glisse if avance and vitesse > 1.5 else nez
-	# En montant ou en descendant un mur, la vue garde un peu de recul sur la pente.
-	var mur := 1.0 - absf(n.y)
-	direction -= n * (0.37 * direction.y * mur)
-	direction.y += 0.041 * mur
-	return (direction + n * chute * absf(n.y)).normalized()
+	var vu := _sujet()
+	if vu.au_sol:
+		if voiture.basis.y.y > 0.90:
+			var plat := Vector3(nez.x, 0.0, nez.z)
+			if plat.length() > 0.05:
+				return _axe_vue(_cap_de(plat), angle_rad)
+			return _axe_vue(secours_cap, angle_rad)
+		return _borner_pente(nez, voiture.basis.y)
+	var v_plat := Vector2(vu.vitesse.x, vu.vitesse.z)
+	if v_plat.length() > 1.5:
+		return _borner_pente(vu.vitesse.normalized())
+	return _axe_vue(secours_cap, 0.0)
 
 
 func _afficher(delta: float, fraction := 1.0) -> void:
@@ -716,6 +728,7 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		vibrer(0.5, 0.3, 0.16)
 	_etait_super = supersonique
 	var cam: Dictionary = reglages.camera
+	var fov_base := float(cam["fov"])
 	var dist_base := float(cam["distance"]) / 100.0
 	var haut_base := float(cam["hauteur"]) / 100.0
 	var angle_rad := deg_to_rad(float(cam["angle"]))
@@ -724,183 +737,195 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	var trans_vit := float(cam["transition"])
 	var vitesse := elan.length()
 
-	# Lissage des états d'accélération et de vitesse supersonique (effets visuels + caméra).
+	# Lissage des états d'accélération et de vitesse supersonique (effets visuels).
 	var cible_boost := 1.0 if vu.turbo else 0.0
 	var cible_super := 1.0 if supersonique else 0.0
 	var amorti := 1.0 if delta <= 0.0 else 1.0 - exp(-lerpf(6.5, 15.0, rigidite) * delta)
 	_boost_lisse = lerpf(_boost_lisse, cible_boost, amorti)
 	_super_lisse = lerpf(_super_lisse, cible_super, amorti)
 
-	# Recul : il dépend de la vitesse vers l'avant de la vue, pas de la vitesse totale.
-	var souplesse := (1.0 - rigidite) / 0.65
-	var axe_b := Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
+	var n := suivie.basis.y
+	var nez := -suivie.basis.z
+	var souple := 1.0 - rigidite
+
+	# Champ de vision horizontal exact Rocket League :
+	# +5° linéaire de 0 à 23 m/s (25°/s), +10° en supersonique (40°/s).
+	var fov_cible := fov_base + (10.0 if supersonique else 5.0 * minf(vitesse / 23.0, 1.0))
 	if delta <= 0.0:
-		_reprise = 40.0 if au_sol else 0.0
-		_vit_axe = Vector3.ZERO
-		_elan_axe = Vector3.ZERO
-		_appui = 0 if not au_sol else (1 if suivie.basis.y.y > 0.95 else 2)
-		# Sans élan, la vue part dans l'axe de la suivie et non dans celui d'avant la remise en place.
-		_axe_auto = -suivie.basis.z
-		_axe_auto = _cible_auto(suivie, sin(angle_rad))
-		_normale = suivie.basis.y if au_sol else Vector3.UP
-		_vue_auto = _axe_auto
-		_suite_vue = 300.0
-		_traine = 0.0
+		_fov_h = fov_cible
+		_suivi_prec = suivi
+		_trans_duree = 0.0
+		_trans_reste = 0.0
+		_decal_auto = -COEF_RIGIDITE * souple * elan
+		_normale = Vector3.UP.lerp(n, PART_NORMALE_MUR) if au_sol else Vector3.UP
+		_poids_sol = 1.0 if au_sol else 0.0
+		_axe_auto = _axe_depart_auto(suivie, angle_rad, _cap_de(nez))
 		_centre_prec = centre
 		_ballon_prec = ballon.origin
-		_recul_auto = _allonge(elan.dot(_axe_auto), souplesse)
-	elif not suivi and _suivi_prec and _poids_ballon > 0.9:
-		# En quittant le ballon, la caméra suivie repart de la trajectoire, vue à plat.
-		# Si la vue n'avait pas fini d'arriver sur le ballon, elle part de là où elle en était.
-		_cap_balle = wrapf(_cap_de(_axe_auto) + _ecart_caps * _poids_ballon, -PI, PI)
-		_vue_balle = lerpf(asin(clampf(_vue_auto.y, -1.0, 1.0)) - angle_rad, _vue_balle, _poids_ballon)
-		_montee *= _poids_ballon
-		_recul_balle = lerpf(_recul_auto, _recul_balle, _poids_ballon)
-		_poids_ballon = 1.0
-		axe_b = Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
-		_axe_auto = _cible_auto(suivie, sin(angle_rad))
-		if not au_sol:
-			_axe_auto.y = 0.0
-			# Saut sur place : aucune trajectoire à plat, garder le cap de la vue.
-			_axe_auto = _axe_auto.normalized() if _axe_auto.length() > 0.05 else axe_b
-		_vue_auto = _axe_auto
-		_traine = 0.0
-		_recul_auto = _recul_balle
-		_ecart_caps = angle_difference(_cap_de(_axe_auto), _cap_balle)
-	_suivi_prec = suivi
-	# Les sous-pas rendent le mouvement identique quel que soit le nombre d'images par seconde.
-	var pas := maxi(1, ceili(delta / Sim.PAS))
+	elif suivi != _suivi_prec:
+		# Bascule VTBlend_EaseOut (exp = 2,0) sur (2,0 - transition) * 0,5 s (instantanée à 2,0).
+		_suivi_prec = suivi
+		_trans_duree = maxf(0.0, (2.0 - trans_vit) * 0.5)
+		_trans_reste = _trans_duree
+		_snap_foyer = _dernier_foyer
+		_snap_dist = _dernier_dist
+		_snap_cap = _dernier_cap
+		_snap_pente = _dernier_pente
+		_snap_fov = _fov_h
+		if not suivi:
+			_axe_auto = _axe_depart_auto(suivie, angle_rad, _cap_balle)
+
+	# Les sous-pas à 120 Hz rendent le mouvement identique quelle que soit la cadence du rendu.
+	var pas := maxi(1, ceili(delta / Sim.PAS)) if delta > 0.0 else 1
 	var h := delta / pas
 	for i in pas:
 		var u := float(i + 1) / pas
 		var c := _centre_prec.lerp(centre, u)
-		var vers := _ballon_prec.lerp(ballon.origin, u) - c - Vector3(0, haut_base, 0)
+		var vers := _ballon_prec.lerp(ballon.origin, u) - c - Vector3(0.0, haut_base, 0.0)
 		var plat := Vector2(vers.x, vers.z).length()
 		var cap_cible := _cap_de(vers) if plat > 0.05 else _cap_balle
+		var el_pb := atan2(vers.y, maxf(plat, 0.01))
 		var elevation := atan2(vers.y - 0.31, plat + 0.17)
 		var vue_cible := _courbe(ELEVATIONS, VUE_BALLON, elevation) + deg_to_rad(3.0)
-		var montee_cible := MONTEE_PIVOT * absf(atan2(vers.y, plat))
-		# En caméra voiture, la vue ballon reste pointée sans retard : la bascule part droit vers lui.
-		if delta <= 0.0 or (_poids_ballon == 0.0 and not suivi):
+		var montee_cible := MONTEE_PIVOT * absf(el_pb)
+
+		if delta <= 0.0 or (not suivi and _trans_reste <= 0.0):
 			_cap_balle = cap_cible
 			_vue_balle = vue_cible
 			_montee = montee_cible
-			axe_b = _axe_vue(_cap_balle, _vue_balle + angle_rad)
-			_recul_balle = _allonge(elan.dot(axe_b), souplesse)
+			var axe_b0 := _axe_vue(_cap_balle, _vue_balle + angle_rad)
+			_recul_balle = COEF_RIGIDITE * souple * elan.dot(axe_b0)
 		if delta <= 0.0:
 			break
-		# Caméra ballon. Le retard ne s'installe qu'une fois la bascule presque finie. Mesuré sans
-		# plafond de vitesse jusqu'à 66° de retard ; au-delà, 12 rad/s étalent le demi-tour quand
-		# le ballon passe pile à la verticale.
-		var suite := lerpf(60.0, SUITE_BALLON, smoothstep(0.5, 1.0, _poids_ballon))
-		var tour := angle_difference(_cap_balle, cap_cible) * (1.0 - exp(-suite * h))
+
+		# Champ horizontal exact par sous-pas.
+		var vit_fov := TAUX_FOV_SUPER if supersonique else TAUX_FOV
+		_fov_h = move_toward(_fov_h, fov_cible, vit_fov * h)
+
+		# Caméra ballon : suivi à 8,5/s en cap et en pente, recul 1D à 4,0/s.
+		var tour := angle_difference(_cap_balle, cap_cible) * (1.0 - exp(-SUITE_BALLON * h))
 		_cap_balle = wrapf(_cap_balle + clampf(tour, -12.0 * h, 12.0 * h), -PI, PI)
 		_vue_balle = lerpf(_vue_balle, vue_cible, 1.0 - exp(-SUITE_BALLON * h))
-		# Le pivot, lui, réagit aussitôt à l'angle du ballon.
-		_montee = lerpf(_montee, montee_cible, 1.0 - exp(-80.0 * h))
-		# Le recul suit la vitesse dans l'axe du regard, montée et chute comprises.
-		axe_b = _axe_vue(_cap_balle, _vue_balle + angle_rad)
-		_recul_balle = lerpf(_recul_balle, _allonge(elan.dot(axe_b), souplesse), 1.0 - exp(-3.7 * h))
-		# Caméra suivie : vive au sol, lente en vol, et d'autant plus que la suivie est lente.
-		var plat_sol := au_sol and suivie.basis.y.y > 0.95
-		var taux := 4.48
-		# À chaque nouvel appui des roues, la poursuite repart de zéro : sans cela, un wavedash ou une
-		# montée au mur donne un coup de caméra (mesuré, docs/camera.md, « Appuis et murs »).
-		var appui := 0 if not au_sol else (1 if plat_sol else 2)
-		if appui != _appui and appui > 0 and not (appui == 1 and _appui == 2):
-			_reprise = 0.0
-			# En montant au mur roues braquées, la vue finit son virage au lieu de s'arrêter net.
-			_elan_axe = _vit_axe if _appui == 1 else Vector3.ZERO
-		elif appui != 2:
-			_elan_axe = Vector3.ZERO
-		_appui = appui
-		if not au_sol:
-			taux = 3.6 * pow(vitesse / 14.0, 1.25)
-			_reprise = minf(taux, 40.0)
-		elif plat_sol:
-			_reprise = lerpf(_reprise, 40.0 + 2.0 * vitesse, 1.0 - exp(-0.7 * h))
-			taux = _reprise
+		_montee = montee_cible
+		var axe_b := _axe_vue(_cap_balle, _vue_balle + angle_rad)
+		_recul_balle = lerpf(_recul_balle, COEF_RIGIDITE * souple * elan.dot(axe_b), 1.0 - exp(-SUITE_RIGIDITE * h))
+
+		# Caméra voiture : décalage 3D du foyer par rigidité (4,0/s) et normale partielle du mur.
+		var decal_cible := -COEF_RIGIDITE * souple * elan
+		_decal_auto = _decal_auto.lerp(decal_cible, 1.0 - exp(-SUITE_RIGIDITE * h))
+		var norm_cible := Vector3.UP.lerp(n, PART_NORMALE_MUR) if au_sol else Vector3.UP
+		_normale = _normale.lerp(norm_cible, 1.0 - exp(-SUITE_PIVOT * h))
+
+		if au_sol:
+			_poids_sol = minf(1.0, _poids_sol + TAUX_SOL * h)
+			if n.y > 0.90:
+				# Sol plat : suit le nez de la voiture (même en marche arrière) avec rampe douce
+				# à la réception, et léger relèvement d'angle proportionnel à la vitesse et souplesse.
+				var v_avant := maxf(0.0, elan.dot(nez))
+				var decal_pente := deg_to_rad((0.077 + 1.17 * souple) * minf(v_avant / 18.0, 1.0))
+				var pente_cible := angle_rad + decal_pente
+				var cap_cible_auto := _cap_de(nez)
+				var cap_cur := _cap_de(_axe_auto)
+				var pente_cur := asin(clampf(_axe_auto.y, -1.0, 1.0))
+				var taux_cap := lerpf(0.0, 24.0, _poids_sol * _poids_sol)
+				var taux_pente := lerpf(0.0, 12.0, _poids_sol * _poids_sol)
+				var cap_suiv := wrapf(cap_cur + angle_difference(cap_cur, cap_cible_auto) * (1.0 - exp(-taux_cap * h)), -PI, PI)
+				var pente_suiv := lerpf(pente_cur, pente_cible, 1.0 - exp(-taux_pente * h))
+				_axe_auto = _axe_vue(cap_suiv, pente_suiv)
+			else:
+				# Mur / plafond : suivi 3D du nez borné à ±65°, sans blocage de cardan.
+				var mur := 1.0 - maxf(0.0, n.y)
+				var taux_mur := lerpf(12.0, 4.0, clampf(mur, 0.0, 1.0)) * lerpf(0.4, 1.0, _poids_sol)
+				var cible_mur := _borner_pente(nez, n)
+				var suiv := _axe_auto.lerp(cible_mur, 1.0 - exp(-taux_mur * h))
+				if suiv.length() > 0.05:
+					_axe_auto = _borner_pente(suiv.normalized(), n)
 		else:
-			_reprise = lerpf(_reprise, taux, 1.0 - exp(-13.5 * h))
-			taux = _reprise
-		var cible := _cible_auto(suivie, sin(angle_rad) * dist_base / (dist_base + _recul_auto))
-		var suivante := _axe_auto.lerp(cible, 1.0 - exp(-taux * h)) + _elan_axe * h
-		_elan_axe *= exp(-h / 0.10)
-		var axe_avant := _axe_auto
-		var cap_avant := _cap_de(_axe_auto)
-		if suivante.length() > 0.05:
-			_axe_auto = suivante.normalized()
-		_vit_axe = (_axe_auto - axe_avant) / h
-		# En vol, la vue rattrape le bras avec retard : la suivie monte dans l'image au décollage
-		# et y plonge à la réception. Au sol, les deux se rejoignent peu à peu.
-		_suite_vue = lerpf(_suite_vue, 300.0, 1.0 - exp(-0.65 * h)) if au_sol else 6.0
-		var vue := _vue_auto.lerp(_axe_auto, 1.0 - exp(-_suite_vue * h))
-		_vue_auto = vue.normalized() if vue.length() > 0.05 else _axe_auto
-		# En virage, le bras traîne derrière la vue : la suivie glisse vers l'extérieur.
-		var lacet := angle_difference(cap_avant, _cap_de(_axe_auto)) / h if plat_sol else 0.0
-		_traine = lerpf(_traine, lacet * maxf(0.0345 - 0.0013 * vitesse, 0.0), 1.0 - exp(-h / 0.143))
-		_recul_auto = lerpf(_recul_auto, _allonge(elan.dot(_axe_auto), souplesse), 1.0 - exp(-3.7 * h))
-		_normale = _normale.lerp(suivie.basis.y if au_sol else Vector3.UP, 1.0 - exp(-SUITE_PIVOT * h))
+			_poids_sol = maxf(0.0, _poids_sol - TAUX_AIR * h)
+			# En l'air : laisse arrière 3D qui suit la trajectoire, sans bascule à 180° en saut sur place.
+			var dp := elan * h
+			var suiv_air := _axe_auto + Vector3(dp.x / LAISSE_AIR_H, dp.y / LAISSE_AIR_V, dp.z / LAISSE_AIR_H)
+			if suiv_air.length() > 0.05:
+				_axe_auto = _borner_pente(suiv_air.normalized())
 	_centre_prec = centre
 	_ballon_prec = ballon.origin
 
-	# Bascule entre les deux caméras : approche exponentielle, presque finie en 0,4 s.
-	var cible_poids := 1.0 if suivi else 0.0
-	if delta <= 0.0:
-		_poids_ballon = cible_poids
-	else:
-		_poids_ballon = lerpf(_poids_ballon, cible_poids, 1.0 - exp(-5.8 * trans_vit * delta))
-		if absf(_poids_ballon - cible_poids) < 0.004:
-			_poids_ballon = cible_poids
-	var t_balle := _poids_ballon
-
-	# Stick droit (Swivel Speed) et vue arrière 180°.
+	# Stick droit (Swivel : ±120° horizontal, -45°..+30° vertical, retour à 2 * pivot_vit) et vue arrière.
 	var stick := Vector2.ZERO
 	if not Jeu.commandes_simulees and not pause and not Input.get_connected_joypads().is_empty():
 		var id := Input.get_connected_joypads()[0]
 		stick = Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
 		stick = _pivot_manette(stick)
 	var signe_y := -1.0 if bool(cam["inverser_pivot"]) else 1.0
-	var taux_pivot := lerpf(5.0, 26.0, (pivot_vit - 1.0) / 9.0)
+	var cible_rx := -stick.x * deg_to_rad(120.0)
+	var cible_ry := stick.y * signe_y * (deg_to_rad(45.0) if stick.y * signe_y > 0.0 else deg_to_rad(30.0))
+	var taux_pivot := lerpf(5.0, 26.0, (pivot_vit - 1.0) / 9.0) if stick.length() > 0.01 else (2.0 * pivot_vit)
 	if delta <= 0.0:
-		_regard_x = -stick.x * PI
-		_regard_y = stick.y * signe_y * 0.72
+		_regard_x = cible_rx
+		_regard_y = cible_ry
 	else:
-		_regard_x = lerpf(_regard_x, -stick.x * PI, 1.0 - exp(-taux_pivot * delta))
-		_regard_y = lerpf(_regard_y, stick.y * signe_y * 0.72, 1.0 - exp(-taux_pivot * delta))
+		_regard_x = lerpf(_regard_x, cible_rx, 1.0 - exp(-taux_pivot * delta))
+		_regard_y = lerpf(_regard_y, cible_ry, 1.0 - exp(-taux_pivot * delta))
 	vue_arriere = not pause and InputMap.has_action("arene_arriere") and Input.is_action_pressed("arene_arriere")
-	var cible_arr := PI if vue_arriere else 0.0
-	_arriere = cible_arr if delta <= 0.0 else lerpf(_arriere, cible_arr, 1.0 - exp(-28.0 * delta))
+	_arriere = PI if vue_arriere else 0.0
 
-	# Garder le même côté pendant une bascule si le ballon franchit l'axe arrière.
-	var cap_auto := _cap_de(_axe_auto)
-	var ecart := angle_difference(cap_auto, _cap_balle)
-	if t_balle > 0.0 and t_balle < 1.0:
-		_ecart_caps += angle_difference(_ecart_caps, ecart)
+	# Pose de l'état actif (ballon ou voiture).
+	var cap_etat: float
+	var pente_etat: float
+	var foyer_etat: Vector3
+	var dist_etat: float
+	if suivi:
+		cap_etat = _cap_balle
+		pente_etat = clampf(_vue_balle + angle_rad, -1.5, 1.5)
+		foyer_etat = Vector3(0.0, haut_base + _montee, 0.0)
+		dist_etat = maxf(dist_base + _recul_balle, 0.45 * dist_base)
 	else:
-		_ecart_caps = ecart
-	var cap_commun := cap_auto + _ecart_caps * t_balle + _regard_x + _arriere
-	var cap_final := cap_commun + angle_difference(cap_auto, _cap_de(_vue_auto)) * (1.0 - t_balle)
-	var cap_bras := cap_commun - clampf(_traine, -0.3, 0.3) * (1.0 - t_balle)
-	var pente_auto := asin(clampf(_axe_auto.y, -1.0, 1.0))
-	var pente_vue := asin(clampf(_vue_auto.y, -1.0, 1.0))
-	var elev_final := clampf(lerpf(pente_vue, _vue_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
-	var elev_bras := clampf(lerpf(pente_auto, _vue_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
-	var dist_eff := lerpf(dist_base + _recul_auto, dist_base + _recul_balle, t_balle)
-	# Sans normalisation : en quittant le plafond, le pivot traverse la suivie sans saut.
-	# Sur un mur, le pivot s'écarte le long de la normale et l'horizon penche légèrement.
-	var pivot := centre + _normale.lerp(Vector3.UP, t_balle) * haut_base + Vector3.UP * _montee * t_balle
+		cap_etat = _cap_de(_axe_auto)
+		pente_etat = clampf(asin(clampf(_axe_auto.y, -1.0, 1.0)), -1.5, 1.5)
+		# Limiter l'avance du foyer en marche arrière rapide à faible distance pour rester derrière la voiture.
+		var avant_decal := _decal_auto.dot(_axe_auto)
+		var decal_eff := _decal_auto
+		var max_avance := minf(0.55 * dist_base, 0.50)
+		if avant_decal > max_avance:
+			decal_eff -= _axe_auto * (avant_decal - max_avance)
+		foyer_etat = _normale * haut_base + decal_eff
+		dist_etat = dist_base
+
+	# Transition VTBlend_EaseOut (exp = 2,0) entre caméra voiture et caméra ballon.
+	var cap_base := cap_etat
+	var pente_base := pente_etat
+	var foyer_eff := foyer_etat
+	var dist_eff := dist_etat
+	var fov_eff := _fov_h
+	var t_balle := 1.0 if suivi else 0.0
+	if _trans_reste > 0.0 and _trans_duree > 0.0 and delta > 0.0:
+		_trans_reste = maxf(0.0, _trans_reste - delta)
+		var u_tr := 1.0 - (_trans_reste / _trans_duree)
+		var alpha := 1.0 - (1.0 - u_tr) * (1.0 - u_tr)
+		cap_base = wrapf(_snap_cap + angle_difference(_snap_cap, cap_etat) * alpha, -PI, PI)
+		pente_base = lerpf(_snap_pente, pente_etat, alpha)
+		foyer_eff = _snap_foyer.lerp(foyer_etat, alpha)
+		dist_eff = lerpf(_snap_dist, dist_etat, alpha)
+		fov_eff = lerpf(_snap_fov, _fov_h, alpha)
+		t_balle = alpha if suivi else (1.0 - alpha)
+
+	_dernier_foyer = foyer_eff
+	_dernier_dist = dist_eff
+	_dernier_cap = cap_base
+	_dernier_pente = pente_base
+
+	var cap_final := cap_base + _regard_x + _arriere
+	var elev_final := clampf(pente_base - _regard_y, -1.5, 1.5)
 	var droite := _axe_auto.cross(Vector3.UP).normalized()
-	var roulis_cible := -deg_to_rad(8.5) * (suivie.basis.y.dot(droite) if au_sol else 0.0) * cos(pente_auto)
-	_roulis = roulis_cible if delta <= 0.0 else lerpf(_roulis, roulis_cible, 1.0 - exp(-5.0 * delta))
-	# Au sol, seule la hauteur de l'œil est retenue : la voiture grossit un peu. Le filet des murs et
-	# du plafond, lui, se traverse : un vol sous le toit garde le même cadrage (mesuré, docs/camera.md).
-	var oeil_y := _butee(pivot.y - sin(elev_bras) * dist_eff)
-	var rayon := cos(elev_bras) * dist_eff
-	var oeil := Vector3(pivot.x + sin(cap_bras) * rayon, oeil_y, pivot.z + cos(cap_bras) * rayon)
-	# Au passage en supersonique, le champ s'élargit d'un coup : tout rapetisse de 10,5 %.
-	_elargi = cible_super if delta <= 0.0 else lerpf(_elargi, cible_super, 1.0 - exp(-delta / 0.07))
-	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(fov_vertical(float(cam["fov"])) * 0.5)) / (1.0 - 0.105 * _elargi)))
+	var pente_auto := asin(clampf(_axe_auto.y, -1.0, 1.0))
+	var roulis_cible := -deg_to_rad(8.5) * (n.dot(droite) if au_sol else 0.0) * cos(pente_auto)
+	_roulis = roulis_cible if delta <= 0.0 else lerpf(_roulis, roulis_cible, 1.0 - exp(-8.0 * delta))
+
+	var pivot := centre + foyer_eff
+	var oeil_y := _butee(pivot.y - sin(elev_final) * dist_eff)
+	var rayon := cos(elev_final) * dist_eff
+	var oeil := Vector3(pivot.x + sin(cap_final) * rayon, oeil_y, pivot.z + cos(cap_final) * rayon)
+	camera.fov = fov_vertical(fov_eff)
 
 	# Secousses éventuelles (désactivées par défaut).
 	if _secousse > 0.0005 and delta > 0.0:

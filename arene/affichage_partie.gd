@@ -139,7 +139,9 @@ func _draw() -> void:
 				else:
 					_annonce(_rappel, smoothstep(0.0, 0.15, _age_rappel) * (1.0 - smoothstep(1.9, 2.4, _age_rappel)))
 		&"but":
-			var texte: String = "LES %s MARQUENT !" % NOMS[partie.camp_but] if partie.buteur < 0 else "%s A MARQUÉ !" % partie.nom_de(partie.buteur).to_upper()
+			var texte: String = "%s A MARQUÉ !" % partie.nom_de(partie.buteur).to_upper() if partie.buteur > 0 else "VOUS AVEZ MARQUÉ !"
+			if partie.buteur < 0:
+				texte = "LES %s MARQUENT !" % NOMS[partie.camp_but]
 			_annonce(texte, smoothstep(0.0, 0.12, _age_but), 1.0 + 0.7 * pow(maxf(0.0, 1.0 - _age_but / 0.18), 2.0))
 
 
@@ -330,7 +332,7 @@ func _replay(scene: Node, partie: RefCounted) -> void:
 	var c := CAMPS[b.camp]
 	var clair := VIFS[b.camp]
 	var auteur: String = partie.nom_de(b.place) if b.place >= 0 else "Les %s" % NOMS[b.camp].to_lower()
-	Traits.lueur(self, Traits.BOUTON, Vector2(1001, 852), "BUT DE", 27, Color(clair, a), c, 0.5, 0.10, 16)
+	Traits.lueur(self, Traits.BOUTON, Vector2(1001, 852), "VOTRE BUT" if b.place == 0 else "BUT DE", 27, Color(clair, a), c, 0.5, 0.10, 16)
 	var sombre := Color(c.darkened(0.55), 0.94 * a)
 	var vif := Color(c.darkened(0.12), 0.94 * a)
 	draw_polygon([Vector2(812, 862), Vector2(1190, 862), Vector2(1190, 938), Vector2(812, 938)], [sombre, vif, vif, sombre])
@@ -357,7 +359,7 @@ func _replay(scene: Node, partie: RefCounted) -> void:
 	Traits.lueur(self, Traits.BOUTON, Vector2(1062, 987), vitesse, 33, teinte, c, 0.0, 0.08, 14)
 	Traits.ecrire(self, Traits.BOUTON, Vector2(1068 + Traits.largeur(Traits.BOUTON, vitesse, 33), 987), "MI/H" if imperial else "KM/H", 21, teinte)
 	if b.passeur >= 0:
-		Traits.lueur(self, Traits.BOUTON, Vector2(960, 1030), "PASSE DE %s" % partie.nom_de(b.passeur).to_upper(), 23, teinte, c, 0.5, 0.08, 12)
+		Traits.lueur(self, Traits.BOUTON, Vector2(960, 1030), "VOTRE PASSE" if b.passeur == 0 else "PASSE DE %s" % partie.nom_de(b.passeur).to_upper(), 23, teinte, c, 0.5, 0.08, 12)
 
 
 func _chrono(p: Vector2, r: float, c: Color) -> void:

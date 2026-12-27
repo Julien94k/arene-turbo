@@ -42,27 +42,33 @@ void fragment() {
 	vec2 b = mod(uv + 0.5 * pas, pas) - 0.5 * pas;
 	vec2 q = abs(dot(a,a) < dot(b,b) ? a : b);
 	float d = 0.5 - max(q.x, dot(q, vec2(0.5, 0.866025)));
-	float maille = ligne(d, cage ? 0.016 : 0.028) * (1.0 - smoothstep(0.07, 0.32, fwidth(d)));
-	float proximite = 1.0 - smoothstep(3.0, 21.0, oeil);
+	float maille = ligne(d, cage ? 0.018 : 0.030) * (1.0 - smoothstep(0.07, 0.34, fwidth(d)));
+	float proximite = 1.0 - smoothstep(3.0, 22.0, oeil);
 	float ecart_auto = distance(monde, voiture);
 	float ecart_balle = distance(monde, balle);
-	float pression = max(1.0-smoothstep(0.3, 3.2, ecart_auto), 1.0-smoothstep(0.9, 3.6, ecart_balle));
-	vec3 camp = mix(vec3(1.0,0.51,0.13),vec3(0.12,0.64,1.0),smoothstep(-2.0,2.0,monde.z));
-	vec3 fond = cage ? vec3(0.20,0.27,0.26) + camp*0.06 : vec3(0.05,0.11,0.18);
-	vec3 corde = mix(vec3(0.05,0.07,0.08), vec3(0.26,0.29,0.23), proximite);
-	ALBEDO = mix(mix(fond, corde, maille), camp + 0.25, pression * (0.18+0.82*maille));
-	float verre = cage ? 0.07 : (toit ? 0.036 : 0.012);
-	float densite = (toit ? 0.18 : 0.07) + proximite * 0.52 + pression*0.6;
-	float opacite = clamp(verre + 0.09*proximite + 0.16*pression + maille*densite, 0.0, 0.96);
+	float pression = max(1.0-smoothstep(0.3, 3.6, ecart_auto), 1.0-smoothstep(0.9, 4.0, ecart_balle));
+	vec3 camp = mix(vec3(1.0,0.52,0.14),vec3(0.16,0.66,1.0),smoothstep(-2.0,2.0,monde.z));
+	vec3 fond = cage ? vec3(0.22,0.30,0.30) + camp*0.08 : vec3(0.08,0.16,0.24);
+	vec3 corde = mix(vec3(0.08,0.12,0.14), vec3(0.42,0.48,0.46), proximite);
+	ALBEDO = mix(mix(fond, corde, maille), camp * 1.15 + 0.25, pression * (0.26+0.74*maille));
+	float verre = cage ? 0.08 : (toit ? 0.036 : 0.015);
+	float densite = (toit ? 0.20 : 0.09) + proximite * 0.58 + pression*0.65;
+	float opacite = clamp(verre + 0.10*proximite + 0.20*pression + maille*densite, 0.0, 0.96);
 	if (cage) {
-		// Socle de tôle claire au bas des parois, la vitre du dessus reste presque invisible.
-		float pied = 1.0-smoothstep(0.95,1.0,monde.y);
-		vec3 bas = mix(vec3(0.10,0.17,0.28), vec3(0.44,0.55,0.60), smoothstep(0.30,0.34,monde.y));
-		bas = mix(bas, camp, ligne(abs(monde.y-0.04),0.035));
-		bas = mix(bas, camp, ligne(abs(monde.y-0.95),0.025));
-		bas *= 0.80 + 0.20*smoothstep(0.0,0.03,abs(fract((abs(monde.x)-abs(monde.z))/2.56)-0.5));
+		// Socle métallique mouluré au bas des parois de cage, avec doubles filets lumineux du camp.
+		float pied = 1.0-smoothstep(0.96,1.01,monde.y);
+		float pan_u = abs(monde.x) - abs(monde.z);
+		float joint_v = smoothstep(0.0, 0.025, abs(fract(pan_u / 2.56) - 0.5));
+		float degrade = 0.84 + 0.30 * smoothstep(0.34, 0.90, monde.y);
+		vec3 bas = mix(vec3(0.12,0.19,0.30), vec3(0.50,0.62,0.68) * degrade, smoothstep(0.28,0.33,monde.y));
+		// Nervure horizontale sombre et arête supérieure claire.
+		bas *= 1.0 - 0.32 * ligne(abs(monde.y - 0.62), 0.018);
+		bas += vec3(0.16, 0.20, 0.22) * ligne(abs(monde.y - 0.90), 0.016);
+		bas *= 0.80 + 0.20 * joint_v;
+		float neons = max(ligne(abs(monde.y-0.05),0.042), ligne(abs(monde.y-0.96),0.030));
+		bas = mix(bas, camp * 1.25 + 0.12, neons);
 		ALBEDO = mix(ALBEDO, bas, pied);
-		opacite = mix(opacite*0.6,1.0,pied);
+		opacite = mix(opacite*0.65,1.0,pied);
 	}
 	ALPHA = masque * opacite;
 	if (!cage) {

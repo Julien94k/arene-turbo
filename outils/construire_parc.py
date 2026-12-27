@@ -54,21 +54,22 @@ def sol():
     ech = W / 84.0
     x, y = np.meshgrid((np.arange(W) + 0.5) / ech - 42, 52.5 - (np.arange(H) + 0.5) / ech)
     ax = np.abs(x)
-    gros, moyen, fin = nuage(H, W, 1.5, 5), nuage(H, W, 1.2, 22), nuage(H, W, 0.9, 90)
-    usure = 0.45 * gros + 0.35 * moyen + 0.2 * fin
-    bord = lambda d, flou=0.12: np.clip(0.5 + d / flou * 0.5, 0, 1)  # d > 0 à l'intérieur
+    gros, moyen, fin = nuage(H, W, 1.5, 5), nuage(H, W, 1.2, 24), nuage(H, W, 0.85, 110)
+    usure = 0.28 * gros + 0.34 * moyen + 0.38 * fin
+    bord = lambda d, flou=0.10: np.clip(0.5 + d / flou * 0.5, 0, 1)  # d > 0 à l'intérieur
     dans = lambda dx, dy: np.minimum(dx, dy)
 
     peinture = np.zeros((H, W))
     def poser(d, force, rogne):
         nonlocal peinture
-        peinture = np.maximum(peinture, bord(d) * np.clip(force - rogne * lisse(0.52, 0.92, usure), 0, 1))
+        peinture = np.maximum(peinture, bord(d) * np.clip(force - rogne * lisse(0.46, 0.90, usure), 0, 1))
     grand = dans(22.25 - ax, y - 31.55)
-    boite = dans(12.2 - ax, y - 42.15)
-    poser(np.minimum(grand, -boite), 1.0, 0.75)
+    boite = dans(12.6 - ax, y - 41.35)
+    poser(np.minimum(grand, -boite), 1.0, 0.68)
+    # Chevrons diagonaux dans la surface de but, séparés du grand rectangle par une bande verte nette.
     c = np.mod(y - ax + 0.6, 4.2)
     rayon = np.minimum(c, 2.45 - c) * 0.7071
-    poser(np.minimum(dans(11.75 - ax, y - 42.85), rayon), 1.0, 0.62)
+    poser(np.minimum(dans(11.9 - ax, y - 42.65), rayon), 1.0, 0.56)
     # Coups de pinceau en travers des couloirs, plus longs d'un côté à l'autre.
     c = y - 1.18 * ax + 9.0
     num = np.floor(c / 3.35)
@@ -89,7 +90,7 @@ def sol():
     def salir(poids, seuil):
         nonlocal boue
         boue = np.maximum(boue, np.clip(0.5 + (usure2 - 1 + poids * seuil) * 3.2, 0, 1) * (poids > 0.02))
-    usure2 = 0.5 * nuage(H, W, 1.35, 9) + 0.36 * nuage(H, W, 1.1, 30) + 0.14 * nuage(H, W, 0.8, 110)
+    usure2 = 0.38 * nuage(H, W, 1.35, 9) + 0.36 * nuage(H, W, 1.05, 32) + 0.26 * nuage(H, W, 0.8, 120)
     tache = lambda cx, cy, rx, ry: np.exp(-(((ax - cx) / rx) ** 2 + ((y - cy) / ry) ** 2))
     salir(bord(boite, 2.5) * (0.65 + 0.35 * lisse(52, 45, y)), 0.56)
     salir(np.maximum(tache(5.5, 38.2, 5.5, 2.6), tache(14.5, 37.6, 5.5, 3.2)), 0.56)
@@ -104,43 +105,43 @@ def sol():
     def tirer(d, large, zone=1.0):
         nonlocal ligne
         ligne = np.maximum(ligne, bord(large - np.abs(d), 0.09) * zone)
-    tirer(y - 31.0, 0.085, ax < 22.2)
-    tirer(y - 42.15, 0.05, ax < 12.2)
-    tirer(x, 0.065, (y > 3.2) & (y < 27.4))
-    tirer(y - 19.2, 0.075, ax < 33)
-    tirer(y - 15.4, 0.06, (ax > 23.4) & (ax < 33))
-    tirer(ax - 15.5, 0.06, (y > 4) & (y < 28))
-    tirer(ax - 23.6, 0.06, (y > 4) & (y < 28))
-    tirer(y, 0.085, (ax > 11) & (ax < 37.3))
-    tirer(r - 11.0, 0.085)
-    tirer(marge - 3.6, 0.07, ax > 11.5)
-    pointille = np.clip(1.35 - 1.15 * lisse(0.30, 0.95, 0.5 * moyen + 0.5 * fin), 0, 1)
+    tirer(y - 31.3, 0.095, ax < 22.3)
+    tirer(y - 42.15, 0.065, ax < 12.2)
+    tirer(x, 0.075, (y > 3.2) & (y < 27.4))
+    tirer(y - 19.2, 0.08, ax < 33)
+    tirer(y - 15.4, 0.065, (ax > 23.4) & (ax < 33))
+    tirer(ax - 15.5, 0.065, (y > 4) & (y < 28))
+    tirer(ax - 23.6, 0.065, (y > 4) & (y < 28))
+    tirer(y, 0.095, (ax > 11) & (ax < 37.3))
+    tirer(r - 11.0, 0.095)
+    tirer(marge - 3.6, 0.075, ax > 11.5)
+    pointille = np.clip(1.45 - 0.90 * lisse(0.36, 0.95, 0.45 * moyen + 0.55 * fin), 0.16, 1.0)
     ligne *= pointille
-    peinture *= 1 - 0.55 * lisse(0.55, 0.9, boue)
+    peinture *= 1 - 0.52 * lisse(0.54, 0.9, boue)
     ecrire("sol.png", np.stack([peinture, boue, ligne], -1) * 255, optimize=True)
 
 
 def herbe():
     """Carreau raccordable de 3 m. R brins, V grain de bord, B terre."""
     N, S = 1024, 2
-    im = Image.new("L", (N * S, N * S), 70)
+    im = Image.new("L", (N * S, N * S), 64)
     d = ImageDraw.Draw(im)
     fond = nuage(64, 64, 1.0)
-    for i in range(120000):
+    for i in range(135000):
         px, py = rng.random(2) * N * S
-        a = rng.normal(0, 0.5) - np.pi / 2
-        l = rng.uniform(5, 14)
-        t = int(np.clip(rng.normal(95 + 62 * (i / 120000) + 50 * (fond[int(py / 32) % 64, int(px / 32) % 64] - 0.5), 30), 18, 250))
+        a = rng.normal(0, 0.55) - np.pi / 2
+        l = rng.uniform(5, 15)
+        t = int(np.clip(rng.normal(92 + 68 * (i / 135000) + 52 * (fond[int(py / 32) % 64, int(px / 32) % 64] - 0.5), 34), 16, 254))
         q = (px + np.cos(a) * l, py + np.sin(a) * l)
         for ox in (0, N * S if px < 40 else -N * S if px > N * S - 40 else 0):
             for oy in (0, N * S if py < 40 else -N * S if py > N * S - 40 else 0):
                 d.line((px + ox, py + oy, q[0] + ox, q[1] + oy), fill=t, width=int(rng.integers(2, 4)))
     brins = np.asarray(im.resize((N, N), Image.LANCZOS), float) / 255
-    grain = ndimage.gaussian_filter(brins, 0.7, mode="wrap")
+    grain = ndimage.gaussian_filter(brins, 0.45, mode="wrap")
     grain = np.argsort(np.argsort(grain.ravel())).reshape(N, N) / (N * N)
-    terre = 0.42 + 0.30 * (nuage(N, N, 1.3, 6) - 0.5) + 0.36 * (nuage(N, N, 0.5, 40) - 0.5)
-    h = nuage(N, N, 1.0, 24)
-    terre += 0.8 * (h - np.roll(h, (2, 2), (0, 1)))
+    terre = 0.44 + 0.30 * (nuage(N, N, 1.3, 6) - 0.5) + 0.38 * (nuage(N, N, 0.5, 45) - 0.5)
+    h = nuage(N, N, 1.0, 26)
+    terre += 0.85 * (h - np.roll(h, (2, 2), (0, 1)))
     ecrire("herbe.png", np.stack([brins, grain, np.clip(terre, 0, 1)], -1) * 255, optimize=True)
 
 
@@ -165,31 +166,35 @@ def metal():
 
 # ---------------------------------------------------------------------------
 def feuillage():
-    """Quatre peupliers (512 × 1536) puis quatre buissons (512 × 512)."""
+    """Quatre peupliers (512 × 1536) puis quatre buissons (512 × 512).
+    Palette et silhouette aérée relevées sur des captures du jeu.
+    """
     S = 2
     planche = Image.new("RGBA", (2048, 2048))
-    sombre, vert, jaune, clair = (np.array(c, float) for c in ((32, 40, 22), (92, 100, 42), (176, 188, 70), (222, 234, 132)))
+    sombre, vert, jaune, clair = (np.array(c, float) for c in ((32, 52, 28), (76, 114, 50), (154, 186, 82), (206, 224, 144)))
 
     def teinte(l):
         l = float(np.clip(l, 0, 1))
-        if l < 0.4:
-            c = sombre + (vert - sombre) * l / 0.4
-        elif l < 0.75:
-            c = vert + (jaune - vert) * (l - 0.4) / 0.35
+        if l < 0.38:
+            c = sombre + (vert - sombre) * l / 0.38
+        elif l < 0.74:
+            c = vert + (jaune - vert) * (l - 0.38) / 0.36
         else:
-            c = jaune + (clair - jaune) * (l - 0.75) / 0.25
+            c = jaune + (clair - jaune) * (l - 0.74) / 0.26
         return tuple(int(v) for v in np.clip(c + rng.normal(0, 7), 0, 255)) + (255,)
 
     def touffe(d, cx, cy, rx, ry, lum, n, montant):
-        """Feuilles serrées, claires en haut à droite de la touffe, sombres dessous."""
+        """Grappe de feuilles aérée : cœur ombré, bordure ensoleillée et trouées pour le ciel."""
         for i in range(n):
-            a, r = rng.random() * 2 * np.pi, math.sqrt(rng.random())
+            a = rng.random() * 2 * np.pi
+            r = rng.random() ** 0.58
             u, w = np.cos(a) * r, np.sin(a) * r
             px, py = cx + u * rx, cy + w * ry
-            l = lum + 0.24 * (u * 0.55 - w * 0.95) + rng.normal(0, 0.07) - 0.10 * (1 - i / n)
-            t, k = rng.uniform(3.2, 8.5) * S, rng.normal(0, 0.55) if montant else rng.uniform(-1.5, 1.5)
+            l = lum + 0.26 * (u * 0.65 - w * 0.90) + rng.normal(0, 0.08) - 0.14 * (1 - i / max(n, 1))
+            t = rng.uniform(3.4, 9.2) * S
+            k = rng.normal(0.12 * u, 0.58) if montant else rng.uniform(-1.5, 1.5)
             dx, dy = np.sin(k) * t, -np.cos(k) * t
-            q = rng.uniform(0.28, 0.5)
+            q = rng.uniform(0.26, 0.48)
             d.polygon([(px, py), (px + dx * 0.5 - dy * q, py + dy * 0.5 + dx * q), (px + dx, py + dy),
                        (px + dx * 0.5 + dy * q, py + dy * 0.5 - dx * q)], fill=teinte(l))
 
@@ -197,28 +202,60 @@ def feuillage():
         W, H = 512 * S, 1536 * S
         im = Image.new("RGBA", (W, H))
         d = ImageDraw.Draw(im)
-        for _ in range(3):
-            o = rng.normal(0, 9 * S)
-            d.polygon([(W / 2 + o - 9 * S, H), (W / 2 + o + 9 * S, H), (W / 2 + o * 0.3 + 4 * S, H * 0.55), (W / 2 + o * 0.3 - 4 * S, H * 0.55)], fill=(58, 50, 36, 255))
-        gab = lambda h: np.interp(h, [0.02, 0.06, 0.2, 0.45, 0.65, 0.82, 0.94, 0.985], [0.15, 0.27, 0.33, 0.30, 0.25, 0.17, 0.09, 0.03]) * W
-        for j in range(330):
-            f = j / 329
-            h = np.clip(0.04 + 0.92 * (f * 0.75 + 0.25 * rng.random()) ** 0.95, 0.04, 0.955)
-            l = gab(h) * (0.94 + 0.12 * np.sin(h * 21 + k * 2))
-            cx = W / 2 + rng.uniform(-1, 1) * l * 0.80
-            rx, ry = rng.uniform(17, 34) * S * np.interp(h, [0, 1], [1.15, 0.62]), rng.uniform(40, 92) * S * np.interp(h, [0, 1], [1.1, 0.72])
-            lum = 0.02 + 0.86 * h ** 1.15 + 0.16 * (cx - W / 2) / (l + 1) + rng.normal(0, 0.05)
-            touffe(d, cx, H * (1 - h), rx, ry, lum, 210, True)
+        tronc_x = W / 2 + rng.normal(0, 6 * S)
+        d.polygon([(tronc_x - 13 * S, H), (tronc_x + 13 * S, H), (tronc_x + 4 * S, H * 0.14), (tronc_x - 4 * S, H * 0.14)], fill=(54, 48, 36, 255))
+        gab = lambda h: np.interp(h, [0.02, 0.08, 0.22, 0.44, 0.64, 0.80, 0.93, 0.99],
+                                     [0.08, 0.21, 0.27, 0.25, 0.21, 0.14, 0.07, 0.02]) * W
+        nb_etages = 22
+        branches = []
+        for e in range(nb_etages):
+            h0 = 0.07 + 0.86 * (e / (nb_etages - 1)) + rng.uniform(-0.015, 0.015)
+            h0 = float(np.clip(h0, 0.05, 0.95))
+            l0 = gab(h0) * rng.uniform(0.68, 1.18)
+            for cote in (-1, 1):
+                if rng.random() < 0.22 and e > 3:
+                    continue
+                bx = tronc_x + cote * l0 * rng.uniform(0.45, 0.98)
+                by = H * (1 - h0) - rng.uniform(14, 42) * S
+                d.line([(tronc_x, H * (1 - h0 + 0.03)), (bx, by)], fill=(50, 46, 34, 255), width=max(2, int(4.5 * S * (1 - 0.65 * h0))))
+                branches.append((bx, by, h0, l0, cote))
+        for passe in (0, 1):
+            for bx, by, h0, l0, cote in branches:
+                nb_grappes = 3 if passe == 0 else 4
+                for _ in range(nb_grappes):
+                    cx = bx + rng.normal(0, l0 * 0.28)
+                    cy = by + rng.normal(0, 26 * S)
+                    rx = rng.uniform(18, 36) * S * np.interp(h0, [0, 1], [1.14, 0.60])
+                    ry = rng.uniform(30, 62) * S * np.interp(h0, [0, 1], [1.08, 0.66])
+                    eclaire = (cx - tronc_x) / (l0 + 1)
+                    lum = (0.04 if passe == 0 else 0.18) + 0.60 * (h0 ** 1.05) + 0.28 * eclaire + rng.normal(0, 0.06)
+                    touffe(d, cx, cy, rx, ry, lum, 80 if passe == 0 else 95, True)
+            # Bouquets centraux qui habillent le tronc tout en laissant quelques trouées de ciel.
+            for j in range(36):
+                h0 = 0.08 + 0.84 * (j / 35) + rng.uniform(-0.015, 0.015)
+                l0 = gab(h0)
+                cx = tronc_x + rng.normal(0, l0 * 0.28)
+                cy = H * (1 - h0) + rng.normal(0, 18 * S)
+                rx = rng.uniform(18, 34) * S * np.interp(h0, [0, 1], [1.10, 0.56])
+                ry = rng.uniform(32, 62) * S * np.interp(h0, [0, 1], [1.05, 0.64])
+                eclaire = (cx - tronc_x) / (l0 + 1)
+                lum = (0.06 if passe == 0 else 0.22) + 0.58 * (h0 ** 1.05) + 0.24 * eclaire + rng.normal(0, 0.06)
+                touffe(d, cx, cy, rx, ry, lum, 72 if passe == 0 else 86, True)
+        for j in range(18):
+            h = 0.84 + 0.14 * (j / 17)
+            cx = tronc_x + rng.normal(0, gab(h) * 0.45)
+            touffe(d, cx, H * (1 - h), rng.uniform(10, 18) * S, rng.uniform(18, 34) * S, 0.62 + 0.30 * (h - 0.84) / 0.14, 48, True)
         planche.paste(im.resize((512, 1536), Image.LANCZOS), (512 * k, 0))
     for k in range(4):
         W = 512 * S
         im = Image.new("RGBA", (W, W))
         d = ImageDraw.Draw(im)
-        for j in range(80):
-            f = j / 79
-            h = 0.06 + 0.62 * f * rng.uniform(0.7, 1)
-            cx = W / 2 + rng.normal(0, 0.21 if k % 2 else 0.17) * W * (1 - 0.62 * h)
-            touffe(d, np.clip(cx, 80, W - 80), W * (1 - h), rng.uniform(30, 62) * S, rng.uniform(24, 46) * S, 0.22 + 0.72 * h + (0.08 if k > 1 else -0.05), 190, False)
+        for j in range(68):
+            f = j / 67
+            h = 0.06 + 0.60 * f * rng.uniform(0.7, 1)
+            cx = W / 2 + rng.normal(0, 0.22 if k % 2 else 0.18) * W * (1 - 0.62 * h)
+            touffe(d, np.clip(cx, 76, W - 76), W * (1 - h), rng.uniform(28, 56) * S, rng.uniform(22, 44) * S,
+                   0.18 + 0.68 * h + (0.08 if k > 1 else -0.06), 140, False)
         planche.paste(im.resize((512, 512), Image.LANCZOS), (512 * k, 1536))
     # Étaler la couleur sous les pixels transparents pour éviter un halo noir dans les réductions.
     a = np.asarray(planche).astype(float)
@@ -320,30 +357,30 @@ def ciel():
     W, H = 8192, 2048
     el = 85 - (np.arange(H) + 0.5) / PPD
     az = (np.arange(W) + 0.5) / PPD
-    reperes = [(-5, (196, 216, 208)), (0, (226, 243, 244)), (4, (206, 236, 240)), (9, (158, 212, 222)), (14, (110, 180, 198)),
-               (20, (58, 126, 156)), (28, (24, 78, 114)), (38, (12, 54, 90)), (60, (8, 40, 74)), (85, (8, 36, 68))]
+    reperes = [(-5, (198, 224, 218)), (0, (226, 245, 244)), (4, (212, 240, 240)), (9, (166, 218, 224)), (14, (118, 186, 202)),
+               (20, (66, 134, 162)), (28, (30, 86, 122)), (38, (18, 62, 98)), (60, (12, 46, 82)), (85, (10, 42, 76))]
     e, c = np.array([r[0] for r in reperes]), np.array([r[1] for r in reperes], float)
     image = np.stack([np.interp(el, e, c[:, k]) for k in range(3)], -1)[:, None].repeat(W, 1)
 
-    # Nuages étirés par le vent, projetés sur un plafond plat.
-    sud = np.maximum(el, 1.5)
+    # Nuages étirés par le vent, projetés sur un plafond plat (effacés près du zénith pour éviter le pincement).
+    sud = np.maximum(el, 1.8)
     r = 1 / np.tan(np.radians(sud))[:, None]
     a = np.radians(az)[None]
     px, py = r * np.sin(a), r * np.cos(a)
     N = 2048
-    large, detail = nuage(N, N, 2.1, 4, 400, sx=1.0, sy=0.45), nuage(N, N, 1.45, 14)
-    deforme = nuage(N, N, 2.0, 3) - 0.5
+    large, detail = nuage(N, N, 2.2, 4, 360, sx=1.0, sy=0.42), nuage(N, N, 1.55, 14)
+    deforme = nuage(N, N, 2.1, 3) - 0.5
     def lire(t, u, w, k):
         return ndimage.map_coordinates(t, [np.mod(w * k, 1) * N, np.mod(u * k, 1) * N], order=1, mode="wrap")
-    q = lire(deforme, px, py, 0.05) * 1.6
-    corps = 0.62 * lire(large, px + q, py + 0.7 * q, 0.072) + 0.38 * lire(detail, px + q, py, 0.11)
-    voile = (lisse(5.5, 12, el) * (1 - 0.55 * lisse(40, 75, el)))[:, None]
-    masse = lisse(0.735, 0.80, corps) * voile
-    dessous = lire(large, px + q + 0.16, py + 0.7 * q + 0.10, 0.072) * 0.62 + 0.38 * lire(detail, px + q, py, 0.11)
-    relief = np.clip(0.80 + 2.6 * (corps - dessous) + 0.55 * (lire(detail, px, py, 0.31) - 0.5), 0.28, 1.0)[..., None]
-    blanc = np.array((250, 250, 242.0)) * relief + np.array((92, 128, 150.0)) * (1 - relief)
-    image += (blanc - image) * (masse * 0.94)[..., None]
-    halo = lisse(0.56, 0.70, corps) * voile * 0.14
+    q = lire(deforme, px, py, 0.045) * 1.4
+    corps = 0.65 * lire(large, px + q, py + 0.7 * q, 0.068) + 0.35 * lire(detail, px + q, py, 0.105)
+    voile = (lisse(5.5, 13, el) * (1 - lisse(34, 58, el)))[:, None]
+    masse = lisse(0.73, 0.83, corps) * voile
+    dessous = lire(large, px + q + 0.16, py + 0.7 * q + 0.10, 0.068) * 0.65 + 0.35 * lire(detail, px + q, py, 0.105)
+    relief = np.clip(0.84 + 2.2 * (corps - dessous) + 0.42 * (lire(detail, px, py, 0.28) - 0.5), 0.38, 1.0)[..., None]
+    blanc = np.array((252, 252, 246.0)) * relief + np.array((110, 148, 168.0)) * (1 - relief)
+    image += (blanc - image) * (masse * 0.86)[..., None]
+    halo = lisse(0.58, 0.73, corps) * voile * 0.14
     image += (255 - image) * halo[..., None]
     soleil = np.cos(np.radians(el))[:, None] * np.cos(a - math.radians(62)) * math.cos(math.radians(50)) + np.sin(np.radians(el))[:, None] * math.sin(math.radians(50))
     image += np.array((255, 240, 205.0)) * (0.16 * np.clip(soleil, 0, 1) ** 24 + 0.9 * lisse(0.9992, 0.9996, soleil))[..., None]
@@ -353,28 +390,28 @@ def ciel():
                (-56.8, 12.3), (-51.2, 10), (-47, 11.5), (-42, 12.6), (-37, 14.8), (-34, 14.4), (-29, 11.4), (-25, 13.2), (-21.6, 9.9), (-15, 6), (-6, 3)]
     sommets2 = [(-176, 4), (-168, 8), (-160, 11), (-156.9, 13.1), (-153.4, 15.0), (-150, 12.1), (-142, 10), (-134, 11.5), (-126, 7), (-118, 4)]
     azs = np.where(az > 180, az - 360, az)
-    arete = 1 - np.abs(2 * nuage(1024, W, 1.7, 70, 1400, sx=1, sy=13) - 1)
-    strie = nuage(1024, W, 1.5, 260, 3000, sx=1, sy=10)
-    relief_mont = lambda t: (lambda g: np.clip(g / g.std(), -2.2, 2.2))(np.gradient(t, axis=1) + 0.35 * np.gradient(t, axis=0))
-    for liste, loin in ((sommets2, 0.10), (sommets, 0.0)):
+    arete = 1 - np.abs(2 * nuage(1024, W, 1.9, 55, 900, sx=1, sy=12) - 1)
+    strie = nuage(1024, W, 1.7, 180, 2000, sx=1, sy=10)
+    relief_mont = lambda t: (lambda g: np.clip(g / g.std(), -2.0, 2.0))(np.gradient(t, axis=1) + 0.30 * np.gradient(t, axis=0))
+    for liste, loin in ((sommets2, 0.14), (sommets, 0.0)):
         p = np.array(liste, float)
         crete = np.interp(azs, p[:, 0], p[:, 1], left=-9, right=-9)
-        dent = 0.9 * (nuage(8, W, 1.0, 30)[0] - 0.5) + 0.45 * (nuage(8, W, 0.5, 200)[0] - 0.5)
+        dent = 0.75 * (nuage(8, W, 1.1, 28)[0] - 0.5) + 0.32 * (nuage(8, W, 0.6, 160)[0] - 0.5)
         crete = crete + dent * np.clip(crete / 9, 0, 1)
         haut = crete[None] - el[:, None]
         masque = np.clip(haut * PPD * 0.7, 0, 1)
         i = np.clip(np.arange(H) - (H - 1024 - 60), 0, 1023)
         # Les arêtes descendent des sommets en s'écartant.
         descente = np.clip(haut, 0, 12) * PPD
-        decale = (np.arange(W)[None] + 0.9 * descente * np.sign(np.gradient(ndimage.gaussian_filter1d(crete, 40, mode="wrap")))[None] * 0.55).astype(int) % W
-        pente = 0.21 * relief_mont(arete)[i[:, None], decale] + 0.11 * relief_mont(strie)[i[:, None], decale]
-        flanc = np.clip(0.62 + pente + 0.25 * (strie[i] - 0.5), 0.05, 1)
-        neige = lisse(3.4, 6.8, el[:, None] + 3.2 * (arete[i] - 0.5) + 2.2 * (strie[i] - 0.5))
-        roche = np.array((72, 84, 92.0)) + np.array((64, 66, 62.0)) * flanc[..., None]
-        glace = np.array((96, 126, 150.0)) * (1 - flanc[..., None]) + np.array((250, 250, 248.0)) * flanc[..., None]
+        decale = (np.arange(W)[None] + 0.85 * descente * np.sign(np.gradient(ndimage.gaussian_filter1d(crete, 45, mode="wrap")))[None] * 0.55).astype(int) % W
+        pente = 0.24 * relief_mont(arete)[i[:, None], decale] + 0.08 * relief_mont(strie)[i[:, None], decale]
+        flanc = np.clip(0.58 + pente + 0.16 * (strie[i] - 0.5), 0.05, 1)
+        neige = lisse(3.8, 7.6, el[:, None] + 2.8 * (arete[i] - 0.5) + 1.6 * (strie[i] - 0.5))
+        roche = np.array((76, 98, 114.0)) + np.array((56, 62, 66.0)) * flanc[..., None]
+        glace = np.array((102, 140, 172.0)) * (1 - flanc[..., None]) + np.array((250, 252, 252.0)) * flanc[..., None]
         coul = roche + (glace - roche) * neige[..., None]
-        brume = np.clip(0.50 - el[:, None] / 22 + loin, 0.04, 0.75)[..., None]
-        coul += (np.array((186, 214, 224.0)) - coul) * brume
+        brume = np.clip(0.58 - el[:, None] / 22 + loin, 0.12, 0.80)[..., None]
+        coul += (np.array((186, 220, 228.0)) - coul) * brume
         image += (coul - image) * masque[..., None]
 
     # Ville : (azimut, largeur, élévation), dans les deux directions relevées puis complétée à l'est.
@@ -394,36 +431,40 @@ def ciel():
         tours.append((a0 + rng.uniform(-1, 1), rng.uniform(2.5, 4.5), rng.uniform(3.2, 5.6), "large"))
     Y = lambda e_: (85 - e_) * PPD
     for a0, l, h, genre in sorted(tours, key=lambda t: -t[2] if t[2] < 6 else t[2] * 0.01 - 99):
-        tour(d, (a0 % 360) * PPD, l * PPD, Y(h), Y(-1.0), genre, np.interp(h, [3, 9, 20], [0.40, 0.18, 0.06]))
+        voile = float(np.interp(h, [3, 10, 22], [0.62, 0.42, 0.26]))
+        tour(d, (a0 % 360) * PPD, l * PPD, Y(h), Y(-1.0), genre, voile)
         if a0 % 360 * PPD + l * PPD > W:
-            tour(d, (a0 % 360) * PPD - W, l * PPD, Y(h), Y(-1.0), genre, 0.2)
+            tour(d, (a0 % 360) * PPD - W, l * PPD, Y(h), Y(-1.0), genre, voile)
     # Tribune allongée derrière le but bleu.
     g, dr = 109 * PPD, 137 * PPD
-    d.polygon([(g, Y(6.4)), (dr, Y(4.6)), (dr, Y(0)), (g, Y(0))], fill=(112, 110, 104))
+    d.polygon([(g, Y(6.4)), (dr, Y(4.6)), (dr, Y(0)), (g, Y(0))], fill=(138, 152, 154))
     for k in range(38):
         px = g + (dr - g) * k / 38
         s = Y(6.4) + (Y(4.6) - Y(6.4)) * k / 38
-        d.rectangle((px, s + 14, px + 9, s + 40), fill=(62, 66, 72))
-        d.rectangle((px + 2, s + 46, px + 14, s + 70), fill=(80, 82, 84))
+        d.rectangle((px, s + 14, px + 9, s + 40), fill=(92, 114, 124))
+        d.rectangle((px + 2, s + 46, px + 14, s + 70), fill=(112, 132, 140))
     image = np.asarray(im).astype(float)
+    # Perspective aérienne lumineuse à l'horizon : adoucit la base des tours comme sur les captures du jeu.
+    voile_bas = (0.34 * lisse(18.0, 2.5, el))[:, None, None]
+    image += (np.array((178, 218, 224.0)) - image) * voile_bas
 
     # Rideaux d'arbres et prairie, adoucis par l'air.
-    for base, ampl, coul, f0 in ((2.7, 1.7, (104, 150, 88), 40), (1.4, 1.3, (128, 146, 78), 70)):
+    for base, ampl, coul, f0 in ((2.7, 1.7, (108, 154, 96), 40), (1.4, 1.3, (124, 148, 86), 70)):
         n = nuage(8, W, 0.9, f0)[0]
         bosse = base + ampl * (n - 0.5) + 0.5 * (nuage(8, W, 0.3, 300)[0] - 0.5)
         m = np.clip((bosse[None] - el[:, None]) * PPD * 0.6, 0, 1)[..., None]
         g2 = nuage(256, W, 1.0, 220, sy=24)[np.clip(np.arange(H) - (H - 256), 0, 255)]
-        eclat = np.clip(0.62 + 0.75 * (g2 - 0.35) - 0.10 * (bosse[None] - el[:, None]), 0.55, 1.35)[..., None]
+        eclat = np.clip(0.66 + 0.70 * (g2 - 0.35) - 0.10 * (bosse[None] - el[:, None]), 0.58, 1.32)[..., None]
         image += (np.array(coul, float) * eclat - image) * m
     ecrire("panorama.jpg", image, quality=93, subsampling=0)
 
 
 def tour(d, cx, l, haut, bas, genre, voile):
     g, dr = cx - l / 2, cx + l / 2
-    air = np.array((176, 212, 226.0))
+    air = np.array((176, 216, 224.0))
     ton = lambda c: tuple(int(v) for v in np.array(c, float) * (1 - voile) + air * voile)
-    k = rng.uniform(0.88, 1.12)
-    ombre, face, vitre, trait = (np.array(c) * k for c in ((24, 34, 50.0), (44, 64, 86.0), (112, 156, 184.0), (28, 40, 58.0)))
+    k = rng.uniform(0.90, 1.12)
+    ombre, face, vitre, trait = (np.array(c) * k for c in ((36, 56, 74.0), (62, 92, 112.0), (138, 182, 202.0), (44, 68, 86.0)))
     arete = g + l * (0.36 if genre != "large" else 0.22)
     corps = [(g, haut, dr, bas)]
     if genre == "aiguille":

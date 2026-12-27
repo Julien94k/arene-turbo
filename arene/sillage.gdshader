@@ -3,6 +3,11 @@ render_mode unshaded, cull_disabled, blend_premul_alpha, depth_draw_never;
 
 // Huit volutes calculées par tools/construire_volutes.py : densité, grain fin, relief des lobes.
 uniform sampler2D volutes : filter_linear_mipmap, repeat_disable;
+varying float hauteur_monde;
+
+void vertex() {
+	hauteur_monde = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+}
 
 vec3 volute(vec2 uv, float graine) {
 	return texture(volutes, (vec2(mod(graine, 4.0), floor(graine * 0.25)) + clamp(uv, 0.005, 0.995)) * vec2(0.25, 0.5), 1.0).rgb; // un cran plus flou
@@ -16,7 +21,17 @@ void fragment() {
 	float fondu = smoothstep(0.5, 1.55, -VERTEX.z);
 	float opaque = 0.0; // 0 : lumière ajoutée, 1 : fumée qui couvre le décor
 	float force = COLOR.a;
-	if (UV.x >= 99.5) {
+	if (UV.x >= 103.5) {
+		// Anneau d'onde de choc (franchissement supersonique, explosion de but ou démolition).
+		vec2 p = vec2(UV.x - 104.0, UV.y) * 2.0 - 1.0;
+		float r = length(p);
+		float anneau = exp(-pow((r - 0.82) / 0.065, 2.0));
+		float voile = exp(-pow((r - 0.72) / 0.20, 2.0)) * 0.14;
+		float masque = (anneau + voile) * (1.0 - smoothstep(0.92, 1.0, r)) * smoothstep(0.02, 0.30, hauteur_monde);
+		vec3 vif = mix(COLOR.rgb, vec3(1.0), 0.50 * anneau);
+		ALBEDO = vif * masque;
+		opaque = 0.0;
+	} else if (UV.x >= 99.5) {
 		// Feu du turbo (100) et bout d'échappement (102) : pièces de la voiture qui s'allument.
 		bool feu = UV.x < 101.5;
 		vec2 p = vec2(UV.x - (feu ? 100.0 : 102.0), UV.y) * 2.0 - 1.0;
@@ -50,14 +65,14 @@ void fragment() {
 		vec2 uv = vec2(UV.x - 30.0 - graine * 2.0, UV.y);
 		vec3 v = volute(uv, graine);
 		float usure = COLOR.a;
-		// Rien n'assombrit le bord : la bouffée se fond dans le décor, sans contour.
-		float d = v.r * (0.50 + 0.95 * v.g) - usure * (0.05 + 0.60 * v.g);
-		opaque = pow(smoothstep(0.02, 1.05, d), 1.15) * (1.0 - 0.35 * usure);
-		vec3 moyen = mix(pow(COLOR.rgb, vec3(2.2)), vec3(1.0), 0.085);
-		vec3 pale = mix(COLOR.rgb, vec3(1.0), 0.20);
-		float coeur = smoothstep(0.45, 1.0, v.r * (0.55 + 0.75 * v.b)) * (1.0 - 0.8 * usure);
+		// Rien n'assombrit le bord : la bouffée se fond dans le décor, bords cotonneux façon Rocket League.
+		float d = v.r * (0.54 + 0.92 * v.g) - usure * (0.04 + 0.62 * v.g);
+		opaque = pow(smoothstep(0.0, 1.18, d), 1.40) * (1.0 - 0.38 * usure);
+		vec3 moyen = mix(pow(COLOR.rgb, vec3(2.1)), vec3(1.0), 0.11);
+		vec3 pale = mix(COLOR.rgb, vec3(1.0), 0.34);
+		float coeur = smoothstep(0.38, 0.96, v.r * (0.58 + 0.72 * v.b)) * (1.0 - 0.75 * usure);
 		ALBEDO = mix(moyen, pale, coeur) * opaque;
-		opaque *= 0.92;
+		opaque *= 0.88;
 		// Paillettes d'un pixel, dedans et tout autour.
 		vec2 g = uv * 8.0 + graine * 3.7;
 		vec2 c = floor(g);

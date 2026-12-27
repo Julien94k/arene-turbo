@@ -5,12 +5,12 @@ const Sim := preload("res://arene/simulation.gd")
 const Terrain := Sim.Terrain
 const IMAGES := "res://arene/parc/"
 # Alpha : poli du métal, de mat (0) à chromé (1).
-const ACIER := Color(0.76, 0.81, 0.80, 0.9)
+const ACIER := Color(0.82, 0.86, 0.87, 0.95)
 const SOMBRE := Color(0.17, 0.20, 0.23, 0.35)
-const CHROME := Color(0.80, 0.83, 0.80, 1.0)
+const CHROME := Color(0.86, 0.89, 0.88, 1.0)
 const BLEU := Color(0.20, 0.50, 0.93, 0.55)
 const ORANGE := Color(0.95, 0.48, 0.20, 0.55)
-const OCRE := Color(0.71, 0.61, 0.31, 0.45)
+const OCRE := Color(0.82, 0.72, 0.36, 0.55)
 const SOL_DEHORS := 1.62
 # Genres de surface lus par parois.gdshader.
 enum { METAL, LUMIERE, BANNIERE, ABORDS }
@@ -27,6 +27,7 @@ var _repere := Transform3D.IDENTITY
 var _hasard := RandomNumberGenerator.new()
 var _arbres: Array[Transform3D] = []
 var _reglages: Array[Color] = []
+var _sommets_lampes: Array[Vector3] = []
 
 
 func _ready() -> void:
@@ -56,9 +57,13 @@ func _ready() -> void:
 	_repere = Transform3D.IDENTITY
 	_exterieur()
 	var fixe := _fin(parois)
+	# Câbles et têtes de projecteurs hors cuisson d'ombres : évite les rangées de ronds sombres sur l'herbe.
 	_lots.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lots.set_uv2(Vector2.ZERO)
 	_genre(METAL)
 	_cables()
+	for sommet: Vector3 in _sommets_lampes:
+		_lampes(sommet)
 	_fin(parois)
 	var arbres := _plantations()
 	ombres.materiaux.append_array([piste, parois])
@@ -248,6 +253,24 @@ func _profil_but(s: int, marge: float, z: float) -> PackedVector3Array:
 	return points
 
 
+# Demi-portique avec congé bas (raccord sol-poteau relevé sur des captures du jeu) et lucarne haute.
+func _profil_cadre(s: int, marge: float, z: float) -> PackedVector3Array:
+	const R_BAS := 0.44
+	var points := PackedVector3Array()
+	# Arrondi bas du montant vers la ligne de seuil au sol.
+	for i in 5:
+		var a := lerpf(-PI * 0.5, 0.0, i / 4.0)
+		var dir := Vector2.from_angle(a)
+		var p := Vector2(Terrain.POTEAU - R_BAS, R_BAS) + dir * (R_BAS + marge)
+		points.append(Vector3(s * p.x, maxf(0.0, p.y), z))
+	for i in Terrain.SEGMENTS_BUT + 1:
+		var p := Terrain.arc_but(i)
+		p += Vector2.from_angle(PI * 0.5 * i / Terrain.SEGMENTS_BUT) * marge
+		points.append(Vector3(s * p.x, p.y, z))
+	points.append(Vector3(0, Terrain.BARRE + marge, z))
+	return points
+
+
 ## Cage du but en -z. Le profil du cadre alterne acier, filets de couleur et gorges.
 func _cage(teinte: Color) -> void:
 	var origine := _repere
@@ -255,13 +278,13 @@ func _cage(teinte: Color) -> void:
 	var nuit := Color(0.10, 0.20, 0.34, 0.5)
 	for s: int in [-1, 1]:
 		for section: Array in [
-				[0.0, -0.52, 0.0, -0.13, CHROME], [0.0, -0.13, 0.05, -0.03, teinte], [0.05, -0.03, 0.11, 0.01, teinte],
-				[0.11, 0.01, 0.14, -0.05, nuit], [0.14, -0.05, 0.17, 0.01, nuit], [0.17, 0.01, 0.23, 0.03, CHROME],
-				[0.23, 0.03, 0.31, 0.02, teinte], [0.31, 0.02, 0.37, -0.07, CHROME], [0.37, -0.07, 0.37, -0.46, ACIER],
-				[0.37, -0.46, 0.0, -0.52, SOMBRE]]:
+				[0.0, -0.56, 0.0, -0.14, CHROME], [0.0, -0.14, 0.06, -0.02, teinte], [0.06, -0.02, 0.13, 0.02, teinte],
+				[0.13, 0.02, 0.17, -0.05, nuit], [0.17, -0.05, 0.21, 0.02, nuit], [0.21, 0.02, 0.28, 0.04, CHROME],
+				[0.28, 0.04, 0.38, 0.02, teinte], [0.38, 0.02, 0.45, -0.08, CHROME], [0.45, -0.08, 0.45, -0.50, ACIER],
+				[0.45, -0.50, 0.0, -0.56, SOMBRE]]:
 			_genre(LUMIERE if section[4] == teinte else METAL)
-			var a := _profil_but(s, section[0], section[1])
-			var b := _profil_but(s, section[2], section[3])
+			var a := _profil_cadre(s, section[0], section[1])
+			var b := _profil_cadre(s, section[2], section[3])
 			for i in range(1, a.size()):
 				_quad(a[i-1], a[i], b[i], b[i-1], section[4])
 		_flanc_but(s, teinte)
@@ -273,16 +296,16 @@ func _cage(teinte: Color) -> void:
 	_repere = origine
 
 
-## Grand ruban latéral en dehors de la cage : il part du cadre, descend puis revient au sol.
+## Grand ruban latéral en dehors de la cage : il épouse le tunnel arrondi du but.
 func _flanc_but(s: int, teinte: Color) -> void:
 	_genre(METAL)
 	var x := s * (Terrain.POTEAU + 0.03)
-	var chemin := PackedVector3Array([Vector3(x, 6.62, -0.4), Vector3(x, 6.56, -1.5), Vector3(x, 6.34, -2.3), Vector3(x, 4.86, -6.1)])
+	var chemin := PackedVector3Array([Vector3(x, 6.54, -0.4), Vector3(x, 6.46, -1.6), Vector3(x, 6.18, -2.8), Vector3(x, 5.10, -5.8)])
 	for j in 13:
-		var a := lerpf(deg_to_rad(68), deg_to_rad(-90), j / 12.0)
-		chemin.append(Vector3(x, 2.58 + 2.05*sin(a), -6.95 - 1.75*cos(a)))
-	chemin.append(Vector3(x, 0.50, -4.0))
-	chemin.append(Vector3(x, 0.50, -0.4))
+		var a := lerpf(deg_to_rad(66), deg_to_rad(-90), j / 12.0)
+		chemin.append(Vector3(x, 2.85 + 2.30*sin(a), -6.65 - 2.10*cos(a)))
+	chemin.append(Vector3(x, 0.55, -4.0))
+	chemin.append(Vector3(x, 0.55, -0.4))
 	var large := Vector3.RIGHT * s * 1.15
 	var dessous := teinte.lerp(Color(0.30, 0.30, 0.52), 0.45)
 	dessous.a = 0.7
@@ -436,7 +459,7 @@ func _projecteurs(orange: bool) -> void:
 	_barre(Vector3(x, 0.6, 0), Vector3(x, 25.0, 0), 0.30, ACIER, 14)
 	for h: float in [6.0, 11.2, 18.2]:
 		_barre(Vector3(x, h, 0), Vector3(x, h+0.25, 0), 0.35, SOMBRE, 14)
-	_lampes(Vector3(x, 25.4, 0))
+	_sommets_lampes.append(_repere * Vector3(x, 25.4, 0))
 	for s: float in [-1.0, 1.0]:
 		var d := Vector3(-0.55, 0, s).normalized()
 		_banniere(Vector3(x, 14.4, 0) + d*1.75, d*s, 2.3, 5.6, (_repere.basis * d).z < 0)
@@ -461,7 +484,7 @@ func _pylone(sommet: Vector3, orange: bool) -> void:
 				_barre(b + Vector3.UP*h, a + Vector3.UP*(h+1.9), 0.06, SOMBRE, 6)
 		var milieu := (a+b) * 0.5
 		_banniere(milieu + (milieu-pied).normalized()*0.2 + Vector3.UP*4.6, (a-b).normalized(), 2.9, 6.9, orange)
-	_lampes(sommet)
+	_sommets_lampes.append(_repere * sommet)
 
 
 # --- Tribunes et abords -------------------------------------------------------
@@ -478,7 +501,7 @@ func _trace(s: float, depart: float, coin: bool, recul: float) -> PackedVector3A
 
 ## Bancs en aluminium. La tribune tourne avec le coin droit ; les autres s'arrêtent avant le pylône.
 func _gradins() -> void:
-	var banc := Color(0.74, 0.82, 0.84, 0.75)
+	var banc := Color(0.80, 0.87, 0.89, 0.85)
 	var base := Vector3.UP * (SOL_DEHORS - 0.5)
 	for lot: Array in [[1.0, 28.4, true], [1.0, 3.2, false], [-1.0, 3.2, false]]:
 		for rang in 6:
@@ -559,9 +582,9 @@ func _plantations() -> MultiMeshInstance3D:
 	# Rideaux serrés sur les côtés, bosquets aux deux bouts, comme dans les vidéos.
 	for s: float in [-1.0, 1.0]:
 		for i in 24:
-			_peuplier(s*52.5, -50.5 + i*4.4, 1.1, 19.5, 25.5)
+			_peuplier(s*52.5, -50.5 + i*4.4, 1.1, 18.5, 27.5)
 		for i in 18:
-			_peuplier(s*61.0, -58.0 + i*6.8, 1.9, 17.0, 24.0)
+			_peuplier(s*61.0, -58.0 + i*6.8, 1.9, 16.5, 25.5)
 	for i in 9:
 		_peuplier(-17.0 + i*2.75, -67.0, 0.4, 17.0, 21.0)
 	for i in 8:

@@ -124,6 +124,14 @@ Les courbes et la voûte sont une reconstruction analytique.
 | Diagonale droite | +20,48 | 25,60 | 45° |
 | Diagonale gauche | −20,48 | 25,60 | 135° |
 
+### Rendu du terrain
+
+Recalé le 26 décembre sur des captures du jeu : lucarnes de cage de 1,02 m, congé bas de 0,44 m, rampe de fond pleine jusqu’à 1,45 m des
+poteaux, tonte centrée, mailles du filet plus lisibles, peupliers aérés et brume sur les tours et les montagnes. Les images restent
+dessinées par `outils/construire_parc.py`, sans image extérieure. Une explosion de but ou une démolition combine une onde de choc
+(`onde.gdshader`), un anneau, des volutes et des éclats. Au-dessus de 13,5 m/s, le ballon laisse un double ruban aux couleurs du camp qui
+l’a frappé.
+
 ## Turbo
 
 Chaque engagement démarre à 33,3 de turbo et réactive toutes les dalles.

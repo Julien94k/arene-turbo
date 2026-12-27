@@ -1,8 +1,34 @@
 # La caméra
 
+Depuis le 26 décembre, les lois de la caméra viennent d’un relevé exact de 16 941 images (281,8 s) en jeu libre, enregistré dans
+Rocket League avec un plugin BakkesMod personnel (non inclus), qui donne la position, la direction et le champ de la caméra à chaque
+image. Elles sont dans `arene.gd` (`_afficher`).
+
+- **Champ de vision (FOV)** : élargissement linéaire progressif de `+5°` entre 0 et 23 m/s (à `25°/s`), puis `+10°` en supersonique (`110° → 120°`, à `40°/s` en montée, `25°/s` au retour). Écart médian mesuré : **0,000°**.
+- **Rigidité (Stiffness)** : `0,05 × (1 − rigidité) × v` atteint à `4,0/s` (au lieu de `0,0447/0,65` à `3,7/s`) — en 3D sur le foyer en caméra voiture (produit naturellement le recul, le décalage latéral en virage/drift et le jeu vertical au saut) et 1D dans l’axe du regard en caméra ballon (écart médian `0,11 uu` = **1,1 mm**).
+- **Caméra ballon** : suivi à `8,5/s` (au lieu de `9/s`, écart médian `0,013°`), montée du pivot `0,5222 m/rad` (`0,5 mm` d’écart), butée au sol à `15 cm`.
+- **Caméra voiture** : au sol plat, suivi du nez (y compris en marche arrière) avec rampe à la réception (`InterpToGroundRate = 2/s`, `InterpToAirRate = 4/s`) et léger relèvement de pente lié à la vitesse et à la rigidité ; sur mur et plafond, suivi 3D du nez borné à `±65°` avec normale partielle (`0,45` vers le mur à `2,5/s`) ; en l’air, laisse 3D arrière (`8,0 m` horizontal, `7,5 m` vertical) évitant les demi-tours sur saut ou marche arrière ; stick droit `±120°` horizontal, `-45°..+30°` vertical avec retour `2 × pivot` ; vue arrière instantanée.
+- **Bascules voiture ↔ ballon** : courbe `VTBlend_EaseOut` (`exp = 2,0`) sur `(2,0 − transition) × 0,5 s` (0,50 s à 1,0 ; 0,40 s à 1,2 ; 0,35 s à 1,3 ; instantanée à 2,0).
+
+Comparaison continue sur les 16 537 images hors stick droit (médiane et p90, avant → après) :
+
+| Régime | Images | Position (cm) | Angle (°) | FOV (°) |
+|---|---:|---:|---:|---:|
+| Ensemble | 16 537 | 17,0 (63,6) → **4,1 (37,1)** | 0,72 (9,85) → **0,33 (6,55)** | 3,19 → **0,000** |
+| Ballon au sol | 2 402 | 12,5 (22,5) → **0,5 (2,9)** | 0,10 (0,94) → **0,07 (0,53)** | 3,42 → **0,000** |
+| Ballon en vol | 4 151 | 11,8 (17,5) → **1,7 (6,6)** | 0,36 (1,37) → **0,31 (1,29)** | 3,12 → **0,000** |
+| Voiture sol (rigidité 0,00 / 0,35 / 1,00) | 4 957 | 32,8 / 21,1 / 1,2 → **2,2 / 7,4 / 1,0** | 0,45 / 1,22 / 0,26 → **0,19 / 0,15 / 0,19** | 3,1 → **0,000** |
+| Voiture murs & plafond | 652 | 74,5 (221,3) → **32,1 (89,7)** | 7,25 (53,89) → **6,03 (19,05)** | 4,15 → **0,000** |
+| Voiture en vol | 3 108 | 33,8 (82,9) → **16,7 (59,3)** | 4,53 (15,52) → **3,60 (10,75)** | 3,20 → **0,000** |
+| Bascules | 934 | 23,3 (69,8) → **11,5 (50,0)** | 3,32 (12,29) → **1,17 (9,63)** | 3,29 → **0,020** |
+
+## Premières mesures sur vidéo
+
+Cette partie et les suivantes décrivent les réglages d’avant le 26 décembre, tirés de vidéos. Elles expliquent la démarche. Quand une
+valeur diffère, c’est celle du dessus qui sert dans le jeu.
+
 La caméra d’une vidéo de Rocket League a été reconstituée sur 1 218 images (une toutes les 0,1 s) à partir du décor,
-du ballon et de la voiture, puis comparée à la nôtre rejouée sur les mêmes replays. Les lois sont
-dans `arene.gd` (`_afficher`, `_cible_auto`, `_courbe`, `_allonge`). Réglages de la vidéo : préréglage **Auteur**.
+du ballon et de la voiture, puis comparée à la nôtre rejouée sur les mêmes replays. Réglages de la vidéo : préréglage **Auteur**.
 
 - **Structure**. Le pivot est à la hauteur réglée au-dessus de la voiture (le long de la normale sur
   un mur). L’œil est au bout d’un bras de la distance réglée, plus un recul.

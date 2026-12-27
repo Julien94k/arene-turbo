@@ -34,24 +34,24 @@ vec3 pelouse(vec2 p, vec3 camp, float loin) {
 	vec3 large = texture(herbe, vec2(-p.y, p.x) / 9.7 + 0.31).rgb;
 	vec3 brin = mix(pres, vec3(0.40, 0.5, 0.42), 0.75 * loin);
 	float lum = 0.62 * brin.r + 0.38 * mix(large.r, 0.40, loin * 0.6);
-	float grain = mix(0.6 * brin.g + 0.4 * large.g, 0.5, loin * 0.8);
-	float flou = mix(0.13, 0.30, loin);
-	float peinture = smoothstep(-flou, flou, plan.r - 0.16 - 0.66 * grain);
-	float terre = smoothstep(-flou, flou, plan.g - 0.14 - 0.70 * grain);
-	float craie = smoothstep(-flou, flou, plan.b - 0.20 - 0.52 * grain);
-	// Bandes de tonte de 7,4 m dans les deux sens.
+	float grain = mix(0.72 * brin.g + 0.28 * large.g, 0.5, loin * 0.8);
+	float flou = mix(0.08, 0.24, loin);
+	float peinture = smoothstep(-flou, flou, plan.r - 0.15 - 0.66 * grain);
+	float terre = smoothstep(-flou, flou, plan.g - 0.14 - 0.68 * grain);
+	float craie = smoothstep(-flou, flou, plan.b - 0.18 - 0.50 * grain);
+	// Bandes de tonte de 7,4 m centrées sur l'axe du terrain (x = 0 au milieu d'une bande claire).
 	vec2 f = max(fwidth(p), vec2(0.05));
-	vec2 t = vec2(p.x + 3.7, q.y - 5.5) / 7.4;
+	vec2 t = vec2(p.x, q.y - 5.5) / 7.4;
 	vec2 b = abs(fract(t * 0.5) - 0.5) * 2.0 - 0.5;
 	vec2 tonte = smoothstep(-f / 7.4, f / 7.4, b) - 0.5;
-	float bandes = 1.0 + 0.17 * tonte.x + 0.12 * tonte.y;
-	vec3 vert = mix(vec3(0.185, 0.215, 0.130), vec3(0.485, 0.530, 0.335), clamp(lum * 1.45 - 0.14, 0.0, 1.0)) * bandes;
-	vec3 couche = camp.b > camp.r ? vec3(0.290, 0.445, 0.735) : vec3(0.720, 0.365, 0.195);
-	float voile = 0.86 - 0.34 * smoothstep(0.45, 0.8, large.g) * (1.0 - 0.4 * loin);
-	vert = mix(vert, couche * (0.46 + 1.05 * lum) * mix(1.0, bandes, 0.7), voile * peinture);
-	vert = mix(vert, vec3(0.440, 0.375, 0.290) * (0.50 + 0.90 * mix(0.55 * brin.b + 0.45 * pres.g, 0.45, loin * 0.6)), (0.80 + 0.14 * large.g) * terre);
-	vert = mix(vert, vec3(0.74, 0.75, 0.60) * (0.62 + 0.6 * lum), 0.62 * craie * (1.0 - 0.6 * terre));
-	return vert * mix(0.66, 0.82, loin);
+	float bandes = 1.0 + 0.13 * tonte.x + 0.09 * tonte.y;
+	vec3 vert = mix(vec3(0.195, 0.232, 0.142), vec3(0.495, 0.545, 0.338), clamp(lum * 1.46 - 0.13, 0.0, 1.0)) * bandes;
+	vec3 couche = camp.b > camp.r ? vec3(0.285, 0.445, 0.725) : vec3(0.735, 0.395, 0.215);
+	float voile = 0.86 - 0.30 * smoothstep(0.45, 0.8, large.g) * (1.0 - 0.4 * loin);
+	vert = mix(vert, couche * (0.48 + 0.98 * lum) * mix(1.0, bandes, 0.60), voile * peinture);
+	vert = mix(vert, vec3(0.445, 0.390, 0.308) * (0.52 + 0.88 * mix(0.55 * brin.b + 0.45 * pres.g, 0.45, loin * 0.6)), (0.80 + 0.14 * large.g) * terre);
+	vert = mix(vert, vec3(0.80, 0.81, 0.70) * (0.68 + 0.50 * lum), 0.72 * craie * (1.0 - 0.52 * terre));
+	return vert * mix(0.66, 0.80, loin);
 }
 
 // Rampe : u le long du mur, a l'angle depuis le sol. Bandes relevées à 0, 4, 20, 27, 54, 60 et 64 degrés.
@@ -125,18 +125,32 @@ void fragment() {
 	vec3 n = vec3(0.0, 1.0, 0.0);
 	vec3 sol;
 	float lueur = 0.0;
+	vec3 reflet_rampe = vec3(0.0);
+	vec3 oeil_dir = normalize(CAMERA_POSITION_WORLD - pos);
 	if (UV.y > 0.0001) {
 		sol = rampe(UV, camp, lueur);
 		n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
-		if (dot(n, CAMERA_POSITION_WORLD - pos) < 0.0) n = -n;
+		if (dot(n, oeil_dir) < 0.0) n = -n;
+		// Reflet du ciel et du soleil sur les panneaux métalliques de la rampe courbe (sous les affiches).
+		if (pos.y <= 1.45) {
+			vec3 r = reflect(-oeil_dir, n);
+			vec3 ciel = mix(srgb(96.0, 118.0, 84.0), srgb(186.0, 224.0, 232.0), smoothstep(-0.10, 0.08, r.y));
+			ciel = mix(ciel, srgb(56.0, 118.0, 152.0), smoothstep(0.14, 0.75, r.y));
+			float fresnel = pow(1.0 - clamp(dot(n, oeil_dir), 0.0, 1.0), 2.8);
+			float poli = mix(0.32, 0.72, smoothstep(26.0, 28.0, UV.y * 90.0) * (1.0 - smoothstep(53.5, 55.0, UV.y * 90.0)));
+			reflet_rampe = ciel * poli * (0.14 + 0.38 * fresnel)
+				+ vec3(1.0, 0.95, 0.82) * poli * 0.75 * pow(max(0.0, dot(r, SOLEIL)), 28.0);
+		}
 	} else {
 		sol = pelouse(p, camp, smoothstep(0.010, 0.13, fondu));
-		// L'herbe s'éclaircit en lumière rasante, au loin.
-		float rasant = 1.0 - abs(normalize(CAMERA_POSITION_WORLD - pos).y);
-		sol *= 1.0 + 0.55 * smoothstep(0.90, 0.998, rasant);
+		// L'herbe s'éclaircit et se réchauffe en lumière rasante vers le milieu de terrain.
+		float rasant = 1.0 - abs(oeil_dir.y);
+		float dos_soleil = clamp(dot(-oeil_dir, SOLEIL) * 0.5 + 0.5, 0.0, 1.0);
+		vec3 teinte_soleil = mix(vec3(1.0, 1.01, 1.02), vec3(1.12, 1.08, 0.92), dos_soleil);
+		sol *= 1.0 + (0.28 * smoothstep(0.84, 0.995, rasant) + 0.24 * smoothstep(0.94, 0.999, rasant)) * teinte_soleil;
 		float seuil = limites.y - abs(p.y);
 		if (abs(p.x) < 9.1) {
-			vec3 barre = srgb(150.0, 178.0, 190.0) * (0.7 + 0.5 * texture(metal, p / 2.0).r);
+			vec3 barre = srgb(162.0, 188.0, 198.0) * (0.7 + 0.5 * texture(metal, p / 2.0).r);
 			sol = mix(sol, barre, trait(seuil + 0.02, 0.13));
 			sol = mix(sol, camp, trait(seuil + 0.02, 0.035));
 		}
@@ -169,5 +183,5 @@ void fragment() {
 	float decor = texture(ombres_sol, p / vec2(84.0, 120.0) + 0.5).r;
 	if (UV.y > 0.0001) decor = ombre_fixe(pos, n);
 	libre = soleil_recu(decor, ombre_balle(pos));
-	EMISSION = ALBEDO * lueur * 0.5 + srgb(236.0, 234.0, 214.0) * anneaux;
+	EMISSION = ALBEDO * lueur * 0.85 + reflet_rampe * (0.35 + 0.65 * libre) + srgb(242.0, 240.0, 224.0) * anneaux;
 }

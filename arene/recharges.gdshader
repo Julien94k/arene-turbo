@@ -132,17 +132,20 @@ void fragment() {
 		c = mix(srgb(236.0, 122.0, 10.0), srgb(255.0, 200.0, 24.0), hauteur > 0.0 ? exp(-r * r * 9.0) : 0.12 * exp(-r * r * 6.0));
 	} else if (genre < 1.5) {
 		float v = place.y * 0.5 + 0.5;
-		// Lignes de niveau d'un champ tordu : des volutes fines qui montent.
-		vec2 q = vec2(place.x * 1.5, v * 3.2 - age * 1.1) + graine;
-		q += 0.55 * vec2(sin(q.y * 2.1 + 1.3 * sin(q.x * 1.9)), sin(q.x * 2.7 + q.y * 0.8));
-		float champ = sin(q.x * 1.8 + sin(q.y * 1.6)) + sin(q.y * 1.9 + q.x);
-		float ligne = pow(0.5 + 0.5 * sin(champ * 7.5), 5.0);
-		float bord = smoothstep(1.0, mix(0.35, 0.55, smoothstep(0.03, 0.1, age)), abs(place.x)) * smoothstep(1.0, 0.40, v) * smoothstep(0.0, 0.05, v);
+		// Volutes organiques ascendantes de plasma/fumée dorée (bruit 3D au lieu de franges géométriques).
+		vec3 p3 = vec3(place.x * 2.4, v * 3.8 - age * 5.2, graine * 0.7 + age * 1.4);
+		float n1 = grain(p3);
+		float n2 = grain(p3 * 2.3 + vec3(n1 * 1.8, -age * 3.0, n1 * 1.4));
+		float volute = smoothstep(0.28, 0.78, 0.58 * n1 + 0.42 * n2);
+		float coeur = exp(-place.x * place.x * mix(7.5, 4.0, smoothstep(0.0, 0.14, age)));
+		float bord = smoothstep(1.0, mix(0.28, 0.48, smoothstep(0.03, 0.12, age)), abs(place.x))
+			* smoothstep(1.0, 0.30, v) * smoothstep(0.0, 0.06, v);
 		float fort = age < 0.04 ? 1.0 : 0.64 * exp(-(age - 0.04) * 6.0) + 0.36 * exp(-(age - 0.04) * 26.0);
 		fort *= 1.0 - smoothstep(0.20, 0.29, age);
-		alpha = bord * fort * mix(0.96, 0.72 + 0.55 * ligne, smoothstep(0.02, 0.09, age));
-		c = mix(srgb(255.0, 196.0, 34.0), srgb(214.0, 148.0, 70.0), smoothstep(0.03, 0.11, age));
-		c = mix(c, srgb(255.0, 226.0, 96.0), 0.5 * ligne * (1.0 - smoothstep(0.05, 0.16, age)));
+		alpha = bord * fort * mix(0.95, 0.35 + 0.75 * volute + 0.28 * coeur, smoothstep(0.02, 0.10, age));
+		alpha = min(alpha, 0.96);
+		c = mix(srgb(248.0, 152.0, 26.0), srgb(255.0, 224.0, 92.0), clamp(0.45 * volute + 0.65 * coeur * (1.0 - smoothstep(0.04, 0.18, age)), 0.0, 1.0));
+		c = mix(c, srgb(212.0, 138.0, 62.0), smoothstep(0.08, 0.24, age) * (1.0 - 0.5 * volute));
 	} else if (genre < 2.5) {
 		float coeur = 1.0 - smoothstep(0.34, 0.50, r);
 		alpha = max(coeur, 0.55 * pow(max(0.0, 1.0 - r), 2.0)) * force;

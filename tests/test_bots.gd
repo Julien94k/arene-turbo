@@ -267,18 +267,22 @@ func _scene() -> void:
 	quit(1 if erreurs else 0)
 
 
+## Déroule le match sans but : le ballon repart du centre dès qu'il approche d'une cage.
+func _jouer_sans_but(scene: Node, images: int) -> void:
+	for i in images:
+		if absf(scene.sim.ballon.z) > 36.0:
+			scene.sim._moteur.lancer(Vector3(0, 3, 0), Vector3.ZERO, Vector3.ZERO)
+		scene._process(1.0 / 60.0)
+
+
 ## Le replay repasse exactement par les positions du match, puis rend la main.
 func _replay(scene: Node) -> void:
+	scene.jeu_libre() # ferme un replay encore ouvert
 	var vraie: Sim = scene.sim
-	scene.jeu_libre()
 	scene.lancer_match()
-	for i in 200:
-		scene._process(1.0 / 60.0)
-	var trace := []
-	for i in 420:
-		scene._process(1.0 / 60.0)
-		trace.append(scene.rejeu._pas.size())
-	verifier(trace[-1] > 700 and trace[-1] <= 1681, "Les derniers pas sont gardés, pas tout le match (%d)" % trace[-1])
+	_jouer_sans_but(scene, 620)
+	var gardes: int = scene.rejeu._pas.size()
+	verifier(gardes > 700 and gardes <= 1681, "Les derniers pas sont gardés, pas tout le match (%d)" % gardes)
 	var p: Partie = scene.partie
 	p._sur_touche(4)
 	vraie.ballon = Vector3(0, 1.5, 52.5)
@@ -307,8 +311,7 @@ func _replay(scene: Node) -> void:
 		"Fin du replay : nouvel engagement, chrono intact")
 	# Passer, et quitter le match en plein replay.
 	for tour in 2:
-		for i in 400:
-			scene._process(1.0 / 60.0)
+		_jouer_sans_but(scene, 400)
 		p._sur_touche(0)
 		vraie.ballon = Vector3(0, 1.5, -52.5)
 		p.avancer()

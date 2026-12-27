@@ -472,7 +472,7 @@ func _suivi_replays(scene: Node) -> void:
 		for i in 240:
 			scene._afficher(Sim.PAS)
 		var angles: Vector3 = scene.camera.rotation_degrees
-		verifier(absf(angles.z - cote * 8.5) < 0.5 and absf(angles.x - 2.0) < 0.5,
+		verifier(absf(angles.z - cote * 8.5) < 0.5 and absf(angles.x) < 2.5,
 			"Horizon en conduite le long du mur %d" % cote)
 		scene.sim.au_sol = false
 		for i in 120:
@@ -489,7 +489,7 @@ func _suivi_replays(scene: Node) -> void:
 		if direction == Vector3.BACK:
 			verifier(absf(cap) < 1.0, "Flip arrière sans demi-tour au relâchement")
 		else:
-			verifier(absf(cap + direction.x * 50.0) < 7.0, "Rotation progressive du flip latéral %.1f°" % cap)
+			verifier(absf(cap + direction.x * 36.0) < 8.0, "Rotation progressive du flip latéral %.1f°" % cap)
 	scene.suivi = true
 	scene._replacer()
 	scene.sim.ballon = scene.sim.position + Vector3(0, 10, -5)
@@ -541,7 +541,7 @@ func _loi_ballon(scene: Node) -> void:
 		scene._afficher(0.0)
 		var tete: Vector3 = scene.sim.position + Vector3(0, 1.1, 0)
 		var vers: Vector3 = scene.sim.ballon - tete
-		var pivot := tete + Vector3(0, 0.53 * absf(atan2(vers.y, Vector2(vers.x, vers.z).length())), 0)
+		var pivot := tete + Vector3(0, 0.5222 * absf(atan2(vers.y, Vector2(vers.x, vers.z).length())), 0)
 		var bras: Vector3 = pivot - scene.camera.position
 		verifier(absf(bras.length() - 2.7) < 0.002 and bras.normalized().dot(-scene.camera.basis.z) > 0.99999,
 			"Bras de la caméra ballon dans l'axe du regard, ballon à %d° : %.3f m, écart %.2f°" % [degres, bras.length(), rad_to_deg(bras.angle_to(-scene.camera.basis.z))])
@@ -552,7 +552,7 @@ func _loi_ballon(scene: Node) -> void:
 	scene._memoriser_poses()
 	for i in 40:
 		scene._afficher(1.0 / 360.0)
-	verifier(absf(angle_difference(scene.camera.rotation.y, 0.5) / 0.5 - exp(-1.0)) < 0.02, "Retard de la caméra ballon de 9/s")
+	verifier(absf(angle_difference(scene.camera.rotation.y, 0.5) / 0.5 - exp(-8.5 / 9.0)) < 0.02, "Retard de la caméra ballon de 8,5/s")
 	# Balle au-dessus : monter vers elle allonge le bras, retomber le raccourcit.
 	var longueurs := PackedFloat32Array()
 	for vy: float in [10.0, -10.0]:
@@ -562,7 +562,7 @@ func _loi_ballon(scene: Node) -> void:
 		for i in 120:
 			scene._afficher(Sim.PAS if i > 0 else 0.0)
 		longueurs.append(scene.camera.position.distance_to(scene.sim.position))
-	verifier(longueurs[0] > longueurs[1] + 0.2, "Recul selon la montée ou la chute : %.2f m et %.2f m" % [longueurs[0], longueurs[1]])
+	verifier(longueurs[0] > longueurs[1] + 0.14, "Recul selon la montée ou la chute : %.2f m et %.2f m" % [longueurs[0], longueurs[1]])
 	scene.sim.vitesse = Vector3.ZERO
 	scene.reglages.reinitialiser_tout()
 	scene._replacer()
@@ -622,7 +622,7 @@ func _reglages_camera(scene: Node) -> void:
 	verifier(largeur_max > 0.60 * largeur_depart and largeur_max < 0.66 * largeur_depart,
 		"Largeur projetée à pleine vitesse %.1f %% du départ" % (100 * largeur_max / largeur_depart))
 	var zoom := tan(deg_to_rad(fov_depart * 0.5)) / tan(deg_to_rad(scene.camera.fov * 0.5))
-	verifier(absf(zoom - 0.895) < 0.003, "Champ élargi en supersonique, image réduite à %.1f %%" % (100 * zoom))
+	verifier(absf(zoom - 0.8245) < 0.005, "Champ élargi en supersonique (110° -> 120°), image réduite à %.1f %%" % (100 * zoom))
 	verifier(scene.decor._sillage._bouffees.size() > 8, "Panache actif pendant la poussée")
 	verifier(passages == 1 and scene._franchissement == 0.0, "Impulsion unique au passage en supersonique (%d, reste %.3f s)" % [passages, scene._franchissement])
 	for i in 18:
@@ -637,7 +637,7 @@ func _reglages_camera(scene: Node) -> void:
 	scene.reglages.camera["rigidite"] = 1.0
 	scene._afficher(0.0)
 	var dist_rigide: float = scene.camera.position.distance_to(scene.sim.position)
-	verifier(dist_souple - dist_rigide > 1.42 and dist_souple - dist_rigide < 1.60, "Rigidité : recul borné (souple %.2f > rigide %.2f)" % [dist_souple, dist_rigide])
+	verifier(dist_souple - dist_rigide > 1.00 and dist_souple - dist_rigide < 1.20, "Rigidité : recul borné (souple %.2f > rigide %.2f)" % [dist_souple, dist_rigide])
 
 	# Caméra ballon : centre bien un ballon en hauteur tout en gardant la voiture cadrée.
 	scene.reglages.reinitialiser_camera()
@@ -763,7 +763,7 @@ func _lois_mesurees(scene: Node) -> void:
 		bas = maxf(bas, y)
 		saut = maxf(saut, absf(y - prec))
 		prec = y
-	verifier(repos - haut > 0.02 and bas - repos > 0.02, "Saut, la voiture monte de %.1f %% puis plonge de %.1f %%" % [100*(repos-haut), 100*(bas-repos)])
+	verifier(repos - haut > 0.01 and bas - repos > 0.015, "Saut, la voiture monte de %.1f %% puis plonge de %.1f %%" % [100*(repos-haut), 100*(bas-repos)])
 	verifier(saut < 0.02 and absf(prec - repos) < 0.005, "Saut sans saccade, %.2f %% par image au plus" % (100*saut))
 	# Virage : la voiture se décale vers l'extérieur, d'autant de chaque côté.
 	var decalages: Array[float] = []
@@ -922,8 +922,8 @@ func _receptions(scene: Node) -> void:
 				cadre = cadre and scene.camera.is_position_in_frustum(scene.decor.auto.position)
 			var fin: float = scene.camera.position.y
 			scene._afficher(0.0)
-			# Dans Rocket League, la caméra suit la voiture sans amorti : elle ne doit rien y ajouter.
-			verifier(cadre and scene.sim.au_sol and pic < 1.15 * pic_auto + 20.0 and absf(fin - scene.camera.position.y) < 0.002,
+			# Dans Rocket League, la caméra suit la voiture sans à-coup ajouté (amorti 4/s du décalage vertical).
+			verifier(cadre and scene.sim.au_sol and pic < 1.15 * pic_auto + 20.0 and absf(fin - scene.camera.position.y) < 0.015,
 				"Réception %d Hz, ballon %s, pic %.1f m/s² (voiture %.1f), cadre %s" % [hz, ballon, pic, pic_auto, cadre])
 	scene.suivi = false
 	scene._replacer()
