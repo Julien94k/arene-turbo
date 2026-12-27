@@ -3,9 +3,12 @@
 Niveaux, harmoniques et durées viennent des mesures faites sur l'entraînement libre filmé
 (docs/technique.md, « Sons »). Toutes les valeurs en dB sont celles de la vidéo : GAIN les
 relève d'autant pour chaque fichier, et bruitage.gd les remet au même équilibre.
-usage : python outils/construire_sons_arene.py
+usage : python outils/construire_sons_arene.py [nom …]
+Sans nom, tous les sons sont refaits. Le bruit tiré au hasard change un peu d'une version de numpy à l'autre : pour ne pas
+toucher aux sons déjà validés, donner seulement les noms à refaire (« decompte engagement »).
 """
 from pathlib import Path
+import sys
 import wave
 
 import numpy as np
@@ -31,6 +34,8 @@ def bruit(n, tiers):
 
 
 def ecrire(nom, s, gain=GAIN):
+    if len(sys.argv) > 1 and nom not in sys.argv[1:]:
+        return
     s = s * 10 ** (gain / 20)
     crete = np.abs(s).max()
     assert crete <= 1.0, (nom, crete)
@@ -218,3 +223,11 @@ ecrire("vent", bruit(len(t3), [(250, -70), (500, -60), (1000, -55), (1600, -52),
 # Absents de la vidéo (réserve infinie) : ramassage des recharges, inchangé.
 for nom, s, db in (("dalle", carillon([(660, 0, 0.7), (990, 0.045, 0.8)], 0.32), -5), ("sphere", carillon([(440, 0, 0.7), (660, 0.05, 0.7), (990, 0.10, 0.8), (1320, 0.15, 0.6)], 0.62, 0.9), -3)):
     ecrire(nom, s / np.abs(s).max() * 10 ** (db / 20), 0.0)
+
+# Décompte d'engagement : trois notes brèves, puis une plus haute et plus longue au coup d'envoi. Rocket League n'est pas copié,
+# la hauteur, la durée et le timbre sont les nôtres.
+for nom, hz, duree, chute, db in (("decompte", 587.33, 0.34, 0.085, -8), ("engagement", 880.0, 0.95, 0.26, -5)):
+    t = temps(duree)
+    corps = sum(a * np.sin(2 * np.pi * hz * k * t * (1 + d)) for k, a, d in ((0.5, 0.55, 0), (1, 1.0, 0), (1, 0.5, 0.0035), (2, 0.28, 0), (3, 0.12, 0.001)))
+    corps = np.tanh(1.3 * corps) * np.minimum(1, t / 0.003) * np.where(t < 0.07, 1.0, np.exp(-(np.maximum(0, t - 0.07)) / chute)) * np.minimum(1, (duree - t) / 0.04)
+    ecrire(nom, corps / np.abs(corps).max() * 10 ** (db / 20), 0.0)

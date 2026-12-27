@@ -36,6 +36,7 @@ const DIVERS_DEFAUT := {
 	"hitbox": false,          # arêtes de la boîte physique de la voiture
 	"imperial": false,        # mi/h au lieu de km/h
 	"interface_masquee": false,
+	"replays": true,          # revoir chaque but avant le nouvel engagement
 	"volume": 100.0,
 	"anticrenelage": 4.0,     # 0, 2, 4 ou 8 échantillons
 	"vsync": true,
@@ -75,6 +76,8 @@ const ACTIONS_ORDRE := [
 	["passe", "Passer le ballon"],
 	["air", "Lancer le ballon"],
 	["replacer", "Replacer"],
+	["scores", "Tableau des scores"],
+	["passer", "Passer le replay"],
 ]
 
 ## Chaque liaison est un dictionnaire :
@@ -159,6 +162,14 @@ static func liaisons_defaut() -> Dictionary:
 		"replacer": {
 			"clavier": [{"t": "key", "c": KEY_R}],
 			"manette": [{"t": "joy_btn", "b": JOY_BUTTON_BACK}],
+		},
+		"scores": {
+			"clavier": [{"t": "key", "c": KEY_TAB}],
+			"manette": [{"t": "joy_btn", "b": JOY_BUTTON_BACK}],
+		},
+		"passer": {
+			"clavier": [{"t": "key", "c": KEY_SPACE}, {"t": "mouse", "b": MOUSE_BUTTON_RIGHT}],
+			"manette": [{"t": "joy_btn", "b": JOY_BUTTON_X}],
 		},
 		"pause": {
 			"clavier": [{"t": "key", "c": KEY_ESCAPE}, {"t": "key", "c": KEY_F1}],
@@ -358,7 +369,7 @@ func _borner() -> void:
 	divers["format"] = clampf(roundf(float(divers["format"])), 1.0, 3.0)
 	divers["niveau_bots"] = clampf(roundf(float(divers["niveau_bots"])), 0.0, 23.0)
 	divers["duree"] = clampf(roundf(float(divers["duree"])), 0.0, 10.0)
-	for cle in ["aide_commandes", "hitbox", "imperial", "interface_masquee", "vsync"]:
+	for cle in ["aide_commandes", "hitbox", "imperial", "interface_masquee", "replays", "vsync"]:
 		divers[cle] = bool(divers[cle])
 
 

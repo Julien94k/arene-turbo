@@ -202,17 +202,19 @@ func placer_bots(voitures: Array, fraction: float, temps: float, delta: float) -
 		parc.piste.set_shader_parameter("bots", ombres)
 
 
+## vue : position de la voiture que suit la caméra, si ce n'est pas celle du joueur (replay d'un but).
 func placer(sim: Sim, voiture: Transform3D, ballon: Transform3D, temps: float, volant: float,
-		delta: float, passage: float) -> void:
+		delta: float, passage: float, vue := Vector3.INF) -> void:
 	auto.transform = voiture.translated_local(Sim.CENTRE_CAISSE)
 	# Un mur ne peut cacher la voiture que si l'œil est sorti de l'enceinte
 	# ou si le segment de visée traverse le seuil d'une cage.
 	var oeil := get_viewport().get_camera_3d().position
-	var seuil := (absf(oeil.z) >= Sim.LONGUEUR) != (absf(auto.position.z) >= Sim.LONGUEUR)
+	var suivie := vue if vue.is_finite() else auto.position
+	var seuil := (absf(oeil.z) >= Sim.LONGUEUR) != (absf(suivie.z) >= Sim.LONGUEUR)
 	var proche := absf(oeil.x) > Sim.LARGEUR-Sim.Terrain.VOUTE or absf(oeil.z) > Sim.LONGUEUR-Sim.Terrain.VOUTE
 	proche = proche or absf(oeil.x)+absf(oeil.z) > Sim.Terrain.DIAGONALE-8.0
 	var masquer := seuil or (proche and not Sim.Terrain.place_libre(oeil, 0.06))
-	parc.masquer(masquer, auto.position, ballon.origin)
+	parc.masquer(masquer, suivie, ballon.origin)
 	balle.transform = ballon
 	parc.ombres.suivre_ballon(ballon.origin)
 	parc.recharges.afficher(sim.delais, temps, delta)

@@ -7,6 +7,8 @@ const Menu := preload("res://arene/menu_arene.gd")
 const Reglages := preload("res://arene/reglages_arene.gd")
 const Partie := preload("res://arene/partie.gd")
 const Affichage := preload("res://arene/affichage_partie.gd")
+const TableauScores := preload("res://arene/tableau_scores.gd")
+const Rejeu := preload("res://arene/rejeu.gd")
 const Accueil := preload("res://arene/accueil.gd")
 const Bruitage := preload("res://arene/bruitage.gd")
 const SHADER_VITESSE := preload("res://arene/vitesse.gdshader")
@@ -21,6 +23,12 @@ var accueil := Accueil.new()
 var reglages := Reglages.new()
 var son := Bruitage.new()
 var partie: Partie # nul en jeu libre
+var affichage := Affichage.new()
+var scores := TableauScores.new()
+var rejeu := Rejeu.new()
+var _sim_match: Sim # pendant un replay, sim est la copie qui déroule le but et la vraie attend ici
+var _suivi_match := true
+var _place_vue := 0 # voiture suivie par la caméra : le joueur, ou le buteur pendant un replay
 var _voile_vitesse := ColorRect.new()
 var _mat_vitesse := ShaderMaterial.new()
 var suivi := true
@@ -54,6 +62,7 @@ var _regard_x := 0.0
 var _regard_y := 0.0
 var _arriere := 0.0
 var _saut_demande := false
+var _depart_vu := &""
 var _reste := 0.0
 var _temps := 0.0
 var _volant := 0.0
@@ -102,7 +111,8 @@ func _ready() -> void:
 	police.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	police.font_weight = 600
 	add_child(compteur)
-	add_child(Affichage.new())
+	add_child(affichage)
+	add_child(scores)
 	add_child(accueil)
 	add_child(menu)
 	add_child(son)
@@ -120,6 +130,26 @@ func _exit_tree() -> void:
 	get_viewport().msaa_3d = _msaa as Viewport.MSAA
 	DisplayServer.window_set_vsync_mode(_vsync as DisplayServer.VSyncMode)
 	reglages.nettoyer_input_map()
+	if not Jeu.commandes_simulees:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## En jeu, la souris disparaît et reste dans la fenêtre, comme dans Rocket League. Dans les menus elle ne se montre
+## que si on s'en sert : la manette la cache, un geste de souris ou une touche du clavier la rend.
+static func mode_souris(en_menu: bool, a_la_manette: bool, premier_plan := true) -> Input.MouseMode:
+	if not premier_plan:
+		return Input.MOUSE_MODE_VISIBLE
+	if not en_menu:
+		return Input.MOUSE_MODE_CONFINED_HIDDEN
+	return Input.MOUSE_MODE_HIDDEN if a_la_manette else Input.MOUSE_MODE_VISIBLE
+
+
+func _regler_souris() -> void:
+	if Jeu.commandes_simulees:
+		return
+	var mode := mode_souris(pause, manette, get_window().has_focus())
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
 
 
 func _engager() -> void:
@@ -161,10 +191,7 @@ func _recaler() -> void:
 ## Menu principal et garage : la voiture pose sur la pelouse, la partie en cours s'arrête.
 func ouvrir_accueil() -> void:
 	son.arreter()
-	if partie:
-		partie.quitter()
-	partie = null
-	decor.installer_bots([])
+	_quitter_partie()
 	pause = true
 	_voile_vitesse.visible = false
 	menu.fermer()
@@ -174,10 +201,18 @@ func ouvrir_accueil() -> void:
 	accueil.ouvrir()
 
 
-func lancer_match() -> void:
-	accueil.fermer()
+func _quitter_partie() -> void:
+	_fermer_rejeu()
+	rejeu.vider()
 	if partie:
 		partie.quitter()
+	partie = null
+	decor.installer_bots([])
+
+
+func lancer_match() -> void:
+	accueil.fermer()
+	_quitter_partie()
 	var noms := Partie.NOMS.duplicate()
 	noms.shuffle()
 	var d: Dictionary = reglages.divers
@@ -187,8 +222,13 @@ func lancer_match() -> void:
 		jeu_libre()
 		return
 	decor.installer_bots(sim.autres)
-	partie.engagement.connect(_recaler)
+	partie.montrer_buts = true
+	partie.engagement.connect(func():
+		rejeu.vider()
+		_recaler())
 	partie.but.connect(_sur_but)
+	partie.ralenti.connect(_lancer_rejeu)
+	affichage.commencer(partie)
 	partie.fin.connect(_sur_fin)
 	partie.engager()
 	definir_pause(false)
@@ -196,23 +236,22 @@ func lancer_match() -> void:
 
 func jeu_libre() -> void:
 	accueil.fermer()
-	if partie:
-		partie.quitter()
-	partie = null
-	decor.installer_bots([])
+	_quitter_partie()
 	actualiser_commandes()
 	_engager()
 	definir_pause(false)
 
 
 func _sur_propulsion(genre: StringName) -> void:
+	if _place_vue > 0:
+		return
 	son.propulser(genre)
 	if genre == &"reset":
 		vibrer(0.8, 0.25, 0.14)
 
 
 func _sur_frappe(_point: Vector3, _normale: Vector3, impact: float, _elan: Vector3, place: int) -> void:
-	son.frapper(impact, sim.position.distance_to(sim.ballon) - 1.2 if place > 0 else 0.0)
+	son.frapper(impact, _sujet().position.distance_to(sim.ballon) - 1.2 if place != _place_vue else 0.0)
 	if place == 0:
 		var force := clampf(impact / 22.0, 0.0, 1.0)
 		vibrer(0.3 + 0.7 * force, force, 0.07 + 0.11 * force)
@@ -220,7 +259,7 @@ func _sur_frappe(_point: Vector3, _normale: Vector3, impact: float, _elan: Vecto
 
 ## Vibration de la manette, si elle est activée dans l'onglet Commandes. leger et lourd : les deux moteurs, de 0 à 1.
 func vibrer(leger: float, lourd: float, duree: float) -> void:
-	if not manette or not bool(reglages.commandes["vibrations"]) or Jeu.commandes_simulees:
+	if not manette or rejeu.actif or not bool(reglages.commandes["vibrations"]) or Jeu.commandes_simulees:
 		return
 	var gain := float(reglages.commandes["force_vibrations"])
 	for id in Input.get_connected_joypads():
@@ -231,8 +270,83 @@ func vibrer(leger: float, lourd: float, duree: float) -> void:
 
 
 func _sur_but(camp: int, _place: int) -> void:
+	rejeu.noter_but()
+	_exploser_but(camp)
+
+
+func _exploser_but(camp: int) -> void:
 	decor._sillage.exploser(Vector3(sim.ballon.x, sim.ballon.y, signf(sim.ballon.z) * Sim.LONGUEUR), decor.COULEURS[camp], 2.0)
 	Audio.jouer("but_pour" if camp == 0 else "but_contre")
+
+
+## La célébration est finie : revoir le but en vue ballon depuis la voiture du buteur.
+func _lancer_rejeu() -> void:
+	if not rejeu.pret() or not bool(reglages.divers["replays"]):
+		partie.reprendre()
+		return
+	_sim_match = sim
+	sim = rejeu.ouvrir(sim)
+	sim.frappe.connect(decor._sillage.frapper)
+	sim.frappe.connect(_sur_frappe)
+	sim.propulsion.connect(decor._sillage.propulser)
+	sim.propulsion.connect(_sur_propulsion)
+	# But contre son camp sans touche du camp qui marque : suivre celui qui a touché le ballon en dernier.
+	var b: Dictionary = partie.but_marque
+	_place_vue = maxi(0, b.place if b.place >= 0 else partie.dernier[1 - b.camp])
+	_suivi_match = suivi
+	suivi = true
+	_recaler()
+
+
+## Rend la main à la vraie simulation, sans rien décider du match.
+func _fermer_rejeu() -> void:
+	if not rejeu.actif:
+		return
+	rejeu.fermer()
+	sim = _sim_match
+	_sim_match = null
+	_place_vue = 0
+	suivi = _suivi_match
+
+
+func passer_rejeu() -> void:
+	if rejeu.actif:
+		_fermer_rejeu()
+		partie.reprendre()
+
+
+func _avancer_rejeu(delta: float) -> void:
+	_reste += minf(delta, 0.1)
+	while _reste >= Sim.PAS:
+		_reste -= Sim.PAS
+		_temps += Sim.PAS
+		_memoriser_poses()
+		var avant_pas := sim.vitesse
+		var delais_prec := sim.delais
+		var demolie := sim.demolie
+		var vu := _sujet()
+		var vu_demoli: bool = vu.demolie
+		var but := rejeu.avancer()
+		if _place_vue > 0 and vu.depart != &"" and vu.depart != _depart_vu:
+			son.propulser(vu.depart)
+		_depart_vu = vu.depart if _place_vue > 0 else &""
+		_suivre_pas(avant_pas, delais_prec, demolie)
+		if but:
+			_exploser_but(partie.but_marque.camp)
+		if vu_demoli and not vu.demolie:
+			_memoriser_poses()
+			_afficher(0.0)
+		if rejeu.fini():
+			passer_rejeu()
+			return
+	_volant = rejeu.volant()
+	son.actualiser(_sujet(), delta)
+	_afficher(delta, clampf(_reste / Sim.PAS, 0.0, 1.0))
+
+
+## Voiture suivie par la caméra. Celle d'un autre joueur porte les mêmes noms que l'état du joueur.
+func _sujet() -> RefCounted:
+	return sim if _place_vue <= 0 or _place_vue > sim.autres.size() else sim.autres[_place_vue - 1]
 
 
 func _sur_fin(gagnant: int) -> void:
@@ -314,8 +428,10 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.4):
 		manette = true
-	elif e is InputEventKey or e is InputEventMouseButton:
+	elif e is InputEventKey or e is InputEventMouseButton or (pause and e is InputEventMouseMotion and e.relative.length() > 2.0):
 		manette = false
+	if e.is_action("arene_scores") and not pause:
+		get_viewport().set_input_as_handled() # Tab ne doit rien ouvrir d'autre
 	if pause:
 		if accueil.gerer_entree(e) or (menu.visible and menu.gerer_entree(e)):
 			get_viewport().set_input_as_handled()
@@ -327,6 +443,10 @@ func _input(e: InputEvent) -> void:
 		return
 	if e.is_action_pressed("arene_pause"):
 		definir_pause(true)
+	elif rejeu.actif:
+		# Un saut encore en cours à la fin de la célébration ne doit pas passer le replay.
+		if e.is_action_pressed("arene_passer") and rejeu.temps > 0.4:
+			passer_rejeu()
 	elif partie == null and e.is_action_pressed("arene_replacer"):
 		_engager()
 	else:
@@ -353,7 +473,11 @@ func _notification(quoi: int) -> void:
 
 func _process(delta: float) -> void:
 	son.pauser(pause)
+	_regler_souris()
 	if pause:
+		return
+	if rejeu.actif:
+		_avancer_rejeu(delta)
 		return
 	if not bool(reglages.camera["bascule_ballon"]):
 		suivi = Input.is_action_pressed("arene_camera")
@@ -387,9 +511,9 @@ func _process(delta: float) -> void:
 			var avant := ceili(partie.attente)
 			partie.patienter(Sim.PAS)
 			if partie.phase == &"decompte" and ceili(partie.attente) != avant:
-				Audio.jouer("decompte")
+				son.jouer("decompte")
 			elif partie.phase == &"jeu":
-				Audio.jouer("coup_envoi")
+				son.jouer("engagement")
 			_saut_demande = false
 			_reste -= Sim.PAS
 			_temps += Sim.PAS
@@ -414,36 +538,19 @@ func _process(delta: float) -> void:
 		var avant_pas := sim.vitesse
 		var delais_prec := sim.delais
 		sim.avancer(poussee, volant_pas, tangage_pas, roulis_pas, _saut_demande, saut, boost, glisse, lacet_pas)
+		if partie:
+			rejeu.garder(sim.brut)
 		if demolie and not sim.demolie:
 			_memoriser_poses()
 			_afficher(0.0)
-		elif sim.demolie and not demolie:
-			decor._sillage.exploser(sim.position, decor.COULEURS[0], 0.45)
-			Audio.jouer("demolition")
-		if sim.au_sol and not _au_sol_prec and not sim.sur_ballon:
-			# Vitesse vers la surface touchée, sol comme mur.
-			var chute := -avant_pas.dot(sim.axes.y)
-			son.receptionner(chute)
-			decor._sillage.poser(sim.position - sim.axes.y * 0.17, sim.axes.y, chute)
-			vibrer(0.0, clampf(chute / 16.0, 0.0, 0.8), 0.10)
-			choc_sol = choc_sol or _vy_prec < -7.0
-		if not sim.contact:
-			son.rebondir(sim.impact, sim.position.distance_to(sim.ballon))
-		for k in sim.delais.size():
-			if sim.delais[k] > 0.0 and delais_prec[k] == 0.0:
-				var ecart: float = sim.dalles[k].distance_to(sim.position)
-				if ecart < 3.2:
-					son.jouer("sphere" if sim.dalles[k].y > 0.0 else "dalle", -4.0)
-					vibrer(0.35, 0.0, 0.08)
-		_au_sol_prec = sim.au_sol
-		_vy_prec = sim.vitesse.y
+		choc_sol = _suivre_pas(avant_pas, delais_prec, demolie) or choc_sol
 		impact = maxf(impact, sim.impact)
 		_saut_demande = false
 		_reste -= Sim.PAS
 		_temps += Sim.PAS
 		if partie:
 			partie.avancer()
-			if pause: # fin du match
+			if pause or rejeu.actif: # fin du match, ou but à revoir
 				return
 	if partie: # les frappes des autres s'entendent selon la distance
 		impact /= 1.0 + maxf(0.0, sim.position.distance_to(sim.ballon) - 4.0) / 18.0
@@ -458,6 +565,34 @@ func _process(delta: float) -> void:
 	if sim.turbo:
 		vibrer(0.16, 0.0, 0.06)
 	_afficher(delta, clampf(_reste / Sim.PAS, 0.0, 1.0))
+
+
+## Effets et sons d'un pas déjà calculé, en jeu comme pendant un replay. Vrai si la voiture retombe d'assez haut pour secouer la vue.
+func _suivre_pas(avant_pas: Vector3, delais_prec: PackedFloat32Array, demolie: bool) -> bool:
+	var choc := false
+	var vu := _sujet()
+	if sim.demolie and not demolie:
+		decor._sillage.exploser(sim.position, decor.COULEURS[0], 0.45)
+		Audio.jouer("demolition")
+	if sim.au_sol and not _au_sol_prec and not sim.sur_ballon:
+		# Vitesse vers la surface touchée, sol comme mur.
+		var chute := -avant_pas.dot(sim.axes.y)
+		decor._sillage.poser(sim.position - sim.axes.y * 0.17, sim.axes.y, chute)
+		if vu == sim:
+			son.receptionner(chute)
+			vibrer(0.0, clampf(chute / 16.0, 0.0, 0.8), 0.10)
+		choc = _vy_prec < -7.0
+	if not sim.contact:
+		son.rebondir(sim.impact, vu.position.distance_to(sim.ballon))
+	for k in sim.delais.size():
+		if sim.delais[k] > 0.0 and delais_prec[k] == 0.0:
+			var ecart: float = sim.dalles[k].distance_to(vu.position)
+			if ecart < 3.2:
+				son.jouer("sphere" if sim.dalles[k].y > 0.0 else "dalle", -4.0)
+				vibrer(0.35, 0.0, 0.08)
+	_au_sol_prec = sim.au_sol
+	_vy_prec = sim.vitesse.y
+	return choc
 
 
 func _memoriser_poses() -> void:
@@ -538,9 +673,10 @@ func _axe_vue(cap: float, pente: float) -> Vector3:
 # Direction que vise la caméra voiture. Au sol elle suit le nez, sur un mur la trajectoire,
 # en vol la vitesse. `chute` est l'angle réglé, ramené à la longueur courante du bras.
 func _cible_auto(voiture: Transform3D, chute: float) -> Vector3:
-	var v := sim.vitesse
+	var vu := _sujet()
+	var v: Vector3 = vu.vitesse
 	var vitesse := v.length()
-	if not sim.au_sol:
+	if not vu.au_sol:
 		if vitesse < 0.05:
 			return _axe_auto
 		return Vector3(v.x, v.y * 0.51, v.z).normalized()
@@ -567,13 +703,18 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	# La voiture, la balle et la caméra observent le même instant entre deux pas à 120 Hz.
 	var voiture := _auto_prec.interpolate_with(Transform3D(sim.axes, sim.position), fraction)
 	var ballon := _balle_prec.interpolate_with(Transform3D(sim.rotation_ballon, sim.ballon), fraction)
-	var centre := voiture.origin
+	var vu := _sujet()
+	var suivie := voiture if vu == sim else (vu.pose_prec as Transform3D).interpolate_with(Transform3D(vu.axes, vu.position), fraction)
+	var elan: Vector3 = vu.vitesse
+	var au_sol: bool = vu.au_sol
+	var supersonique: bool = vu.supersonique
+	var centre := suivie.origin
 	_franchissement = maxf(0.0, _franchissement - delta)
-	if sim.supersonique and not _etait_super and delta > 0.0:
+	if supersonique and not _etait_super and delta > 0.0:
 		_franchissement = 0.30
 		son.passer()
 		vibrer(0.5, 0.3, 0.16)
-	_etait_super = sim.supersonique
+	_etait_super = supersonique
 	var cam: Dictionary = reglages.camera
 	var dist_base := float(cam["distance"]) / 100.0
 	var haut_base := float(cam["hauteur"]) / 100.0
@@ -581,11 +722,11 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	var rigidite := float(cam["rigidite"])
 	var pivot_vit := float(cam["pivot"])
 	var trans_vit := float(cam["transition"])
-	var vitesse := sim.vitesse.length()
+	var vitesse := elan.length()
 
 	# Lissage des états d'accélération et de vitesse supersonique (effets visuels + caméra).
-	var cible_boost := 1.0 if sim.turbo else 0.0
-	var cible_super := 1.0 if sim.supersonique else 0.0
+	var cible_boost := 1.0 if vu.turbo else 0.0
+	var cible_super := 1.0 if supersonique else 0.0
 	var amorti := 1.0 if delta <= 0.0 else 1.0 - exp(-lerpf(6.5, 15.0, rigidite) * delta)
 	_boost_lisse = lerpf(_boost_lisse, cible_boost, amorti)
 	_super_lisse = lerpf(_super_lisse, cible_super, amorti)
@@ -594,22 +735,22 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	var souplesse := (1.0 - rigidite) / 0.65
 	var axe_b := Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
 	if delta <= 0.0:
-		_reprise = 40.0 if sim.au_sol else 0.0
+		_reprise = 40.0 if au_sol else 0.0
 		_vit_axe = Vector3.ZERO
 		_elan_axe = Vector3.ZERO
-		_appui = 0 if not sim.au_sol else (1 if voiture.basis.y.y > 0.95 else 2)
-		# Sans élan, la vue part dans l'axe de la voiture et non dans celui d'avant la remise en place.
-		_axe_auto = -voiture.basis.z
-		_axe_auto = _cible_auto(voiture, sin(angle_rad))
-		_normale = voiture.basis.y if sim.au_sol else Vector3.UP
+		_appui = 0 if not au_sol else (1 if suivie.basis.y.y > 0.95 else 2)
+		# Sans élan, la vue part dans l'axe de la suivie et non dans celui d'avant la remise en place.
+		_axe_auto = -suivie.basis.z
+		_axe_auto = _cible_auto(suivie, sin(angle_rad))
+		_normale = suivie.basis.y if au_sol else Vector3.UP
 		_vue_auto = _axe_auto
 		_suite_vue = 300.0
 		_traine = 0.0
 		_centre_prec = centre
 		_ballon_prec = ballon.origin
-		_recul_auto = _allonge(sim.vitesse.dot(_axe_auto), souplesse)
+		_recul_auto = _allonge(elan.dot(_axe_auto), souplesse)
 	elif not suivi and _suivi_prec and _poids_ballon > 0.9:
-		# En quittant le ballon, la caméra voiture repart de la trajectoire, vue à plat.
+		# En quittant le ballon, la caméra suivie repart de la trajectoire, vue à plat.
 		# Si la vue n'avait pas fini d'arriver sur le ballon, elle part de là où elle en était.
 		_cap_balle = wrapf(_cap_de(_axe_auto) + _ecart_caps * _poids_ballon, -PI, PI)
 		_vue_balle = lerpf(asin(clampf(_vue_auto.y, -1.0, 1.0)) - angle_rad, _vue_balle, _poids_ballon)
@@ -617,8 +758,8 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		_recul_balle = lerpf(_recul_auto, _recul_balle, _poids_ballon)
 		_poids_ballon = 1.0
 		axe_b = Vector3.FORWARD.rotated(Vector3.UP, _cap_balle)
-		_axe_auto = _cible_auto(voiture, sin(angle_rad))
-		if not sim.au_sol:
+		_axe_auto = _cible_auto(suivie, sin(angle_rad))
+		if not au_sol:
 			_axe_auto.y = 0.0
 			# Saut sur place : aucune trajectoire à plat, garder le cap de la vue.
 			_axe_auto = _axe_auto.normalized() if _axe_auto.length() > 0.05 else axe_b
@@ -645,7 +786,7 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 			_vue_balle = vue_cible
 			_montee = montee_cible
 			axe_b = _axe_vue(_cap_balle, _vue_balle + angle_rad)
-			_recul_balle = _allonge(sim.vitesse.dot(axe_b), souplesse)
+			_recul_balle = _allonge(elan.dot(axe_b), souplesse)
 		if delta <= 0.0:
 			break
 		# Caméra ballon. Le retard ne s'installe qu'une fois la bascule presque finie. Mesuré sans
@@ -659,13 +800,13 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		_montee = lerpf(_montee, montee_cible, 1.0 - exp(-80.0 * h))
 		# Le recul suit la vitesse dans l'axe du regard, montée et chute comprises.
 		axe_b = _axe_vue(_cap_balle, _vue_balle + angle_rad)
-		_recul_balle = lerpf(_recul_balle, _allonge(sim.vitesse.dot(axe_b), souplesse), 1.0 - exp(-3.7 * h))
-		# Caméra voiture : vive au sol, lente en vol, et d'autant plus que la voiture est lente.
-		var plat_sol := sim.au_sol and voiture.basis.y.y > 0.95
+		_recul_balle = lerpf(_recul_balle, _allonge(elan.dot(axe_b), souplesse), 1.0 - exp(-3.7 * h))
+		# Caméra suivie : vive au sol, lente en vol, et d'autant plus que la suivie est lente.
+		var plat_sol := au_sol and suivie.basis.y.y > 0.95
 		var taux := 4.48
 		# À chaque nouvel appui des roues, la poursuite repart de zéro : sans cela, un wavedash ou une
 		# montée au mur donne un coup de caméra (mesuré, docs/camera.md, « Appuis et murs »).
-		var appui := 0 if not sim.au_sol else (1 if plat_sol else 2)
+		var appui := 0 if not au_sol else (1 if plat_sol else 2)
 		if appui != _appui and appui > 0 and not (appui == 1 and _appui == 2):
 			_reprise = 0.0
 			# En montant au mur roues braquées, la vue finit son virage au lieu de s'arrêter net.
@@ -673,7 +814,7 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		elif appui != 2:
 			_elan_axe = Vector3.ZERO
 		_appui = appui
-		if not sim.au_sol:
+		if not au_sol:
 			taux = 3.6 * pow(vitesse / 14.0, 1.25)
 			_reprise = minf(taux, 40.0)
 		elif plat_sol:
@@ -682,7 +823,7 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		else:
 			_reprise = lerpf(_reprise, taux, 1.0 - exp(-13.5 * h))
 			taux = _reprise
-		var cible := _cible_auto(voiture, sin(angle_rad) * dist_base / (dist_base + _recul_auto))
+		var cible := _cible_auto(suivie, sin(angle_rad) * dist_base / (dist_base + _recul_auto))
 		var suivante := _axe_auto.lerp(cible, 1.0 - exp(-taux * h)) + _elan_axe * h
 		_elan_axe *= exp(-h / 0.10)
 		var axe_avant := _axe_auto
@@ -690,16 +831,16 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 		if suivante.length() > 0.05:
 			_axe_auto = suivante.normalized()
 		_vit_axe = (_axe_auto - axe_avant) / h
-		# En vol, la vue rattrape le bras avec retard : la voiture monte dans l'image au décollage
+		# En vol, la vue rattrape le bras avec retard : la suivie monte dans l'image au décollage
 		# et y plonge à la réception. Au sol, les deux se rejoignent peu à peu.
-		_suite_vue = lerpf(_suite_vue, 300.0, 1.0 - exp(-0.65 * h)) if sim.au_sol else 6.0
+		_suite_vue = lerpf(_suite_vue, 300.0, 1.0 - exp(-0.65 * h)) if au_sol else 6.0
 		var vue := _vue_auto.lerp(_axe_auto, 1.0 - exp(-_suite_vue * h))
 		_vue_auto = vue.normalized() if vue.length() > 0.05 else _axe_auto
-		# En virage, le bras traîne derrière la vue : la voiture glisse vers l'extérieur.
+		# En virage, le bras traîne derrière la vue : la suivie glisse vers l'extérieur.
 		var lacet := angle_difference(cap_avant, _cap_de(_axe_auto)) / h if plat_sol else 0.0
 		_traine = lerpf(_traine, lacet * maxf(0.0345 - 0.0013 * vitesse, 0.0), 1.0 - exp(-h / 0.143))
-		_recul_auto = lerpf(_recul_auto, _allonge(sim.vitesse.dot(_axe_auto), souplesse), 1.0 - exp(-3.7 * h))
-		_normale = _normale.lerp(voiture.basis.y if sim.au_sol else Vector3.UP, 1.0 - exp(-SUITE_PIVOT * h))
+		_recul_auto = lerpf(_recul_auto, _allonge(elan.dot(_axe_auto), souplesse), 1.0 - exp(-3.7 * h))
+		_normale = _normale.lerp(suivie.basis.y if au_sol else Vector3.UP, 1.0 - exp(-SUITE_PIVOT * h))
 	_centre_prec = centre
 	_ballon_prec = ballon.origin
 
@@ -746,11 +887,11 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	var elev_final := clampf(lerpf(pente_vue, _vue_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
 	var elev_bras := clampf(lerpf(pente_auto, _vue_balle + angle_rad, t_balle) - _regard_y, -1.5, 1.5)
 	var dist_eff := lerpf(dist_base + _recul_auto, dist_base + _recul_balle, t_balle)
-	# Sans normalisation : en quittant le plafond, le pivot traverse la voiture sans saut.
+	# Sans normalisation : en quittant le plafond, le pivot traverse la suivie sans saut.
 	# Sur un mur, le pivot s'écarte le long de la normale et l'horizon penche légèrement.
 	var pivot := centre + _normale.lerp(Vector3.UP, t_balle) * haut_base + Vector3.UP * _montee * t_balle
 	var droite := _axe_auto.cross(Vector3.UP).normalized()
-	var roulis_cible := -deg_to_rad(8.5) * (voiture.basis.y.dot(droite) if sim.au_sol else 0.0) * cos(pente_auto)
+	var roulis_cible := -deg_to_rad(8.5) * (suivie.basis.y.dot(droite) if au_sol else 0.0) * cos(pente_auto)
 	_roulis = roulis_cible if delta <= 0.0 else lerpf(_roulis, roulis_cible, 1.0 - exp(-5.0 * delta))
 	# Au sol, seule la hauteur de l'œil est retenue : la voiture grossit un peu. Le filet des murs et
 	# du plafond, lui, se traverse : un vol sous le toit garde le même cadrage (mesuré, docs/camera.md).
@@ -771,13 +912,13 @@ func _afficher(delta: float, fraction := 1.0) -> void:
 	camera.position = oeil
 	camera.rotation = Vector3(elev_final, cap_final, _roulis * (1.0 - t_balle) * cos(_regard_x + _arriere))
 
-	if partie and partie.phase == &"but":
+	if partie and (partie.phase == &"but" or rejeu.marque):
 		ballon.origin = Vector3(0, -60, 0) # le ballon a explosé, sa caméra reste sur le but
 	decor.auto.visible = not sim.demolie
 	decor.placer_bots(sim.autres, fraction, _temps, delta)
-	decor.placer(sim, voiture, ballon, _temps, _volant, delta, _franchissement)
+	decor.placer(sim, voiture, ballon, _temps, _volant, delta, _franchissement, centre)
 	# Le souffle suit la trajectoire à l'écran, même en caméra ballon de profil.
-	var v_locale := camera.basis.transposed() * sim.vitesse.normalized()
+	var v_locale := camera.basis.transposed() * elan.normalized()
 	var vitesse_ecran := Vector2(v_locale.x, -v_locale.y)
 	var intensite_vit := smoothstep(10.0, 22.0, vitesse) * (0.12 + _boost_lisse * 0.22 + _super_lisse * 0.34)
 	_voile_vitesse.visible = not pause and (intensite_vit > 0.005 or _franchissement > 0.0)

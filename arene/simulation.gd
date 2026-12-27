@@ -96,11 +96,15 @@ var _propulse := false
 var sur_ballon := false ## les roues s'appuient sur le ballon et non sur le terrain
 var _delai_reset := 0.0
 var contact := false ## une voiture a touché le ballon pendant le dernier pas
+var brut: Array = [] ## dernier pas rendu par le moteur, tel quel : c'est ce que garde le replay (rejeu.gd)
 var _moteur: RefCounted
 var _reseaux_prets := false
 
 
-func _init() -> void:
+## rejeu : une copie sans moteur, qui déroule des pas déjà calculés avec rejouer().
+func _init(rejeu := false) -> void:
+	if rejeu:
+		return
 	if not GDExtensionManager.is_extension_loaded(EXTENSION):
 		if GDExtensionManager.load_extension(EXTENSION) != GDExtensionManager.LOAD_STATUS_OK:
 			push_error("Extension manquante. Voir turbo/README.md pour la compilation.")
@@ -165,7 +169,8 @@ func engager(spots: Array, charge := 33.3) -> void:
 		departs.append(p if camp == 0 else Vector3(-p.x, p.y, -p.z))
 		caps.append(spot[1] + (0.0 if camp == 0 else PI))
 	_moteur.semer(randi())
-	_repartir(_moteur.engager(departs, caps, CENTRE, charge))
+	var etat: PackedFloat32Array = _moteur.engager(departs, caps, CENTRE, charge)
+	_repartir(etat, _moteur.voitures())
 
 
 func replacer(depart := DEPART, cap := PI/2, balle := CENTRE, charge := 100.0) -> void:
@@ -173,13 +178,13 @@ func replacer(depart := DEPART, cap := PI/2, balle := CENTRE, charge := 100.0) -
 	_repartir(_moteur.replacer(depart, cap, balle, clampf(charge, 0, 100)))
 
 
-func _repartir(etat: PackedFloat32Array) -> void:
+func _repartir(etat: PackedFloat32Array, voitures := PackedFloat32Array()) -> void:
 	_saut_en_cours = false
 	_propulse = false
 	demolie = false
 	_lire(etat)
 	if not autres.is_empty():
-		_lire_voitures()
+		_lire_voitures(voitures)
 		for v in autres:
 			v.depart = &""
 			v.pose_prec = Transform3D(v.axes, v.position)
@@ -232,14 +237,22 @@ func placer_ballon(mode: StringName) -> bool:
 
 func avancer(gaz: float, volant: float, tangage: float, roulis: float,
 		sauter: bool, maintenir: bool, pousser: bool, glisser: bool, lacet := INF) -> void:
+	# Un bouton déjà tenu à la remise en place ne déclenche pas un nouveau saut.
+	var tenu := sauter or (_saut_en_cours and maintenir)
+	var etat: PackedFloat32Array = _moteur.avancer(gaz, volant, tangage,
+			volant if is_inf(lacet) else lacet, roulis, tenu, pousser, glisser)
+	brut = [etat, PackedFloat32Array() if autres.is_empty() else _moteur.voitures(), gaz, volant, sauter, tenu]
+	rejouer(brut)
+
+
+## Applique un pas du moteur et envoie ses signaux. Un pas gardé redonne donc les mêmes effets et les mêmes sons.
+func rejouer(donnees: Array) -> void:
+	var etat: PackedFloat32Array = donnees[0]
 	var precedent := tir
 	_pas += 1
 	contact = false
-	accelerateur = gaz
-	# Un bouton déjà tenu à la remise en place ne déclenche pas un nouveau saut.
-	_saut_en_cours = sauter or (_saut_en_cours and maintenir)
-	var etat: PackedFloat32Array = _moteur.avancer(gaz, volant, tangage,
-			volant if is_inf(lacet) else lacet, roulis, _saut_en_cours, pousser, glisser)
+	accelerateur = donnees[2]
+	_saut_en_cours = donnees[5]
 	# Un appui sans effet (troisième saut) laisse l'état « déjà propulsé » inchangé.
 	var pose := au_sol
 	var flip_prec := flip
@@ -247,7 +260,7 @@ func avancer(gaz: float, volant: float, tangage: float, roulis: float,
 	_propulse = etat[35] != 0.0
 	_lire(etat)
 	part = part or (flip and not flip_prec)
-	bond = sauter and part
+	bond = donnees[4] and part
 	if bond:
 		propulsion.emit(&"flip" if flip else (&"saut" if pose else &"double"))
 	_delai_reset -= PAS
@@ -260,7 +273,7 @@ func avancer(gaz: float, volant: float, tangage: float, roulis: float,
 		_marquer(_vecteur(etat, 37), _vecteur(etat, 40), vitesse, 0)
 		touche.emit(0)
 	if not autres.is_empty():
-		_lire_voitures()
+		_lire_voitures(donnees[1])
 	var vit_apres := vitesse.length()
 	if vit_apres >= VITESSE_SUPERSONIQUE:
 		supersonique = true
@@ -291,8 +304,14 @@ func _lire(e: PackedFloat32Array) -> void:
 	delais = e.slice(43)
 
 
-func _lire_voitures() -> void:
-	var e: PackedFloat32Array = _moteur.voitures()
+## Place une copie sans moteur à l'instant d'un pas gardé, sans rejouer ce qui s'y passait.
+func reprendre(donnees: Array) -> void:
+	_repartir(donnees[0], donnees[1])
+	_saut_en_cours = donnees[5]
+	accelerateur = donnees[2]
+
+
+func _lire_voitures(e: PackedFloat32Array) -> void:
 	demolie = e[22] != 0.0
 	for k in autres.size():
 		var v := autres[k]

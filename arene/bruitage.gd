@@ -7,7 +7,7 @@ const BUS := &"Arene"
 const NIVEAU := -5.0
 const MUET := -80.0
 const COUPS: Array[String] = ["turbo_depart", "frappe_douce_1", "frappe_douce_2", "frappe_douce_3",
-	"frappe_moyenne_1", "frappe_moyenne_2", "frappe_moyenne_3", "frappe_forte_1", "frappe_forte_2", "frappe_forte_3", "rebond", "reception", "saut", "double_saut", "flip", "reset", "passage", "dalle", "sphere"]
+	"frappe_moyenne_1", "frappe_moyenne_2", "frappe_moyenne_3", "frappe_forte_1", "frappe_forte_2", "frappe_forte_3", "rebond", "reception", "saut", "double_saut", "flip", "reset", "passage", "dalle", "sphere", "decompte", "engagement"]
 ## Régime au ralenti et régime de chacune des trois boucles, en Hz.
 const RALENTI := 17.0
 const CHARGE := 45.0

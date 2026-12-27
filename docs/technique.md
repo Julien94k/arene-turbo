@@ -5,7 +5,8 @@
 - `arene/arene.gd` relie les entrées, la caméra, la simulation et les menus.
 - `simulation.gd` fait avancer la physique par pas fixes de 1/120 s. Le rendu interpole entre les deux derniers pas.
 - `terrain.gd` construit les collisions et le maillage du terrain, `parc.gd` le stade, `recharges.gd` les recharges de turbo, `decor.gd` la voiture et le ballon.
-- `partie.gd` contient les règles d'un match, `vehicule.gd` une voiture de bot, `affichage_partie.gd` le score et les noms.
+- `partie.gd` contient les règles d'un match, `vehicule.gd` une voiture de bot, `affichage_partie.gd` l’habillage du match.
+- `statistiques.gd` compte les points, `tableau_scores.gd` les montre, `rejeu.gd` rejoue les buts et `chiffres.gd` trace les chiffres du score.
 - `accueil.gd`, `menu_arene.gd` et `traits.gd` dessinent les menus au format 1920 × 1080, réduit à la base de 576 × 324.
 - `reglages_arene.gd` sauvegarde les réglages, les touches et le garage dans `user://arene_reglages.json`.
 - `garage.gd` liste les stickers et les turbos. Pour ajouter un sticker : un motif dans `stickers.gdshaderinc` et sa ligne
@@ -35,6 +36,73 @@ il enregistre une capture dans `user://match-export.png`. Les tests des sources 
 
 Avant publication, tester le démarrage hors du projet. L’option
 `/S /PORTABLE /D=C:\chemin\vide` de l’installateur extrait les fichiers sans créer de raccourci ni de clé de registre.
+
+## Habillage du match
+
+Refait le 27 décembre d’après des vidéos de jeu et cinq images publiques en 1920 × 1080
+([Interface In Game](https://interfaceingame.com/games/rocket-league/)). Tout est dessiné par le code, aucune image ni police de
+Rocket League n’est reprise. Positions relevées en 1920 × 1080 :
+
+| Élément | Relevé |
+|---|---|
+| Score | panneaux de 783 à 865 et de 1055 à 1138, hauteur 86, chrono centré de 28 px de haut |
+| « GO! » et annonces | jaune, trait de 3 à 4 px, de y = 343 à 406, centré |
+| Points gagnés | texte de y = 210 à 238, valeur en dessous, grande icône estompée derrière |
+| Fil des actions | gélules de 30 px à droite, icône à x = 1880 |
+| Étiquettes | 25 px de haut, gélule bleue, orange aux bouts en pointe et liseré blanc |
+| Jauge | centre (1752, 905), 225° depuis le bas, orange jusqu’à 40, or jusqu’à 80, blanc ensuite |
+
+- `chiffres.gd` trace les chiffres au trait du score, du chrono, du décompte et de la jauge.
+- **3, 2, 1** : aucune vidéo ne montre ce moment. Le style et la place viennent de l’image du « GO! » ; le chiffre qui arrive en
+  grand et s’éteint avant le suivant est fait de mémoire. Les deux sons (`decompte`, `engagement`) sont synthétisés.
+- Annonces : « X A MARQUÉ ! », une minute et trente secondes restantes, puis les dix dernières secondes.
+- **Souris** (`arene.gd › mode_souris`) : cachée et retenue dans la fenêtre en jeu. Dans les menus, cachée à la manette, visible
+  dès qu’on la bouge ou qu’on touche au clavier. Rendue hors de la fenêtre et en quittant l’arène.
+- Coût mesuré en 3 contre 3 : moins d’une milliseconde par image.
+
+## Points et tableau des scores
+
+**Tab** ou **Back** maintenu (réassignable) montre les deux équipes, le meilleur score en tête : score, buts, passes, arrêts, tirs.
+Le tableau revient avec le MVP (meilleur score du camp gagnant) à la fin du match.
+
+| Action | Points | Action | Points |
+|---|---|---|---|
+| But | 100 | Tir cadré | 10 |
+| Passe décisive | 50 | Centre | 10 |
+| Arrêt | 50 | Dégagement | 20 |
+| Arrêt exceptionnel | 75 | Touche (une par seconde au plus) | 2 |
+| But en prolongation | +25 | 3 buts, 3 passes ou 3 arrêts | +25 |
+| But aérien, de loin, en arrière, bicyclette, tortue | +20 | 7e démolition | +20 |
+| Tape au sol, en vol | 5, 20 | Démolition | 0 |
+
+- Barème : [WhatNerd](https://whatnerd.com/why-rocket-league-score-low-points-system-explained) et
+  [un relevé de la communauté Steam](https://steamcommunity.com/app/252950/discussions/0/1627412171722898765). Contrôle sur les totaux
+  de 251 replays (811 joueurs) : une fois retirés buts, passes, arrêts et tirs, il reste toujours au moins 2 points, et au
+  moins 111 à partir de trois buts. Seul le but « billard » du barème n’est pas repris.
+- **Ce qui est approché** : Rocket League ne publie pas ses seuils. Un tir est un ballon qui entrerait en moins de 3 s sans personne
+  pour y toucher (`statistiques.gd › prevoir`). L’arrêt est exceptionnel à moins de 0,35 s de la ligne. La passe compte jusqu’à 3 s
+  avant l’action du buteur. Les zones du centre et du dégagement sont les nôtres.
+- La prévision tombe à environ 0,02 s de l’entrée réelle (médiane de sept séries sur huit, 0,1 s dans la dernière qui n’a que six buts).
+  Sur 112 minutes de bots, deux tirs annoncés n’ont été ni touchés ni marqués.
+- Les points impairs de ces replays laissent estimer 13 à 20 % d’arrêts exceptionnels. Les bots en font 16 %.
+
+| Par joueur et par minute, 2 contre 2 | Buts | Tirs | Arrêts | Passes | Autres points |
+|---|---|---|---|---|---|
+| Joueurs des replays (512) | 0,31 | 0,74 | 0,32 | 0,16 | 38 |
+| Bots Diamant (30 min) | 0,25 | 0,49 | 0,24 | 0,12 | 26 |
+| Bots Légende + (30 min) | 0,22 | 0,86 | 0,58 | 0,10 | 33 |
+
+## Replay de but
+
+Après les trois secondes de célébration, le but repasse depuis sept secondes avant, en vue ballon derrière la voiture du buteur, et
+s’arrête 1,2 s après. Durées, bandes sombres, « REPLAY », bandeau « BUT DE », heure et vitesse viennent des vidéos ; la ligne
+de la passe est un ajout. **X**, **Espace** ou le clic droit passe le replay (réassignable). Paramètres › Interface › **Replays des
+buts** le désactive. Le chrono ne bouge pas, et le but en or se revoit avant l’écran de fin.
+
+`rejeu.gd` garde les derniers pas rendus par le moteur (`simulation.gd › brut`) et les déroule dans une copie sans moteur
+(`Sim.new(true)`, `rejouer`). La scène échange `sim` pendant ce temps : caméra, effets et sons repassent par le même code qu’en jeu.
+`_sujet()` est la voiture suivie par la caméra. Au niveau des règles, `partie.montrer_buts` ouvre la phase `replay` et la scène
+appelle `reprendre()` à la fin.
 
 ## Terrain et engagements
 

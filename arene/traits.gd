@@ -136,3 +136,18 @@ static func gachette(ci: CanvasItem, r: Rect2, nom: String, a_gauche: bool) -> v
 		style.corner_radius_top_right = 15
 	ci.draw_style_box(style, r)
 	ecrire(ci, texte_police(), r.get_center() + Vector2(0, 5.5), nom, 15, Color.WHITE, 0.5)
+
+
+## Lettres fines entourées d'un halo, comme les annonces de Rocket League. force : opacité du halo.
+static func lueur(ci: CanvasItem, police: Font, p: Vector2, texte: String, taille: int, couleur: Color, halo: Color, alignement := 0.5,
+		force := 0.055, epaisseur := 30) -> void:
+	p.x -= largeur(police, texte, taille) * alignement
+	var fin := nettete(ci)
+	for k in 7:
+		ci.draw_string_outline(police, p, texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille, maxi(1, roundi(epaisseur * (1.0 - k * 0.13))),
+			Color(halo, force * couleur.a), TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, fin)
+	# Liseré sombre : les lettres fines restent lisibles sur le ciel et dans une explosion.
+	ci.draw_string_outline(police, p, texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille, 5, Color(halo.darkened(0.8), 0.50 * couleur.a),
+		TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, fin)
+	ci.draw_string(police, p, texte, HORIZONTAL_ALIGNMENT_LEFT, -1, taille, couleur,
+		TextServer.JUSTIFICATION_NONE, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, fin)

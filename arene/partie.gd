@@ -2,6 +2,7 @@ extends RefCounted
 ## Règles d'un match contre les bots : décompte, chrono, buts, prolongation et niveau adaptatif.
 ## La scène appelle avancer() après chaque pas de physique.
 const Sim := preload("res://arene/simulation.gd")
+const Statistiques := preload("res://arene/statistiques.gd")
 const LIGNE := 52.154873 # centre du ballon à un rayon derrière la ligne de but
 const DECOMPTE := 3.0
 const CELEBRATION := 3.0
@@ -13,6 +14,7 @@ const NOMS := ["Boulon", "Piston", "Cambouis", "Turbine", "Bielle", "Pistache", 
 
 signal but(camp: int, place: int)
 signal engagement
+signal ralenti ## la célébration est finie : la scène montre le but, puis appelle reprendre()
 signal fin(gagnant: int)
 
 var sim: Sim
@@ -29,6 +31,10 @@ var dernier := [-1, -1] # dernière voiture de chaque camp à avoir touché le b
 var buteur := -1
 var camp_but := -1
 var dernier_spot := -1
+var stats: Statistiques
+var noms_joueurs: Array[String] = ["Vous"] # par place, gardés après le match pour le tableau des scores
+var montrer_buts := false # vrai quand une scène sait rejouer le but
+var but_marque := {}    # du dernier but : camp, place, passeur, vitesse (m/s) et horloge
 var _lance := false    # le chrono part quand le ballon bouge
 var _sens := 0
 var _cran := 1.0
@@ -50,6 +56,8 @@ func _init(simulation: Sim, par_equipe: int, niveau_bots: float, minutes: float,
 		return
 	for i in sim.autres.size():
 		sim.autres[i].nom = str(noms[i]) if i < noms.size() else "Bot %d" % (i + 1)
+		noms_joueurs.append(sim.autres[i].nom)
+	stats = Statistiques.new(sim)
 	sim.touche.connect(_sur_touche)
 	_regler()
 
@@ -64,7 +72,7 @@ func camp_de(place: int) -> int:
 
 
 func nom_de(place: int) -> String:
-	return "Vous" if place == 0 else sim.autres[place - 1].nom
+	return noms_joueurs[place]
 
 
 func _regler() -> void:
@@ -81,6 +89,7 @@ func engager() -> void:
 	buteur = -1
 	_lance = false
 	sim.engager(spots)
+	stats.engager()
 	phase = &"decompte"
 	attente = DECOMPTE
 	engagement.emit()
@@ -88,6 +97,8 @@ func engager() -> void:
 
 func _sur_touche(place: int) -> void:
 	dernier[camp_de(place)] = place
+	if phase == &"jeu":
+		stats.toucher(place)
 
 
 ## Vrai si la physique doit avancer pendant ce pas.
@@ -109,13 +120,13 @@ func patienter(pas: float) -> void:
 func avancer() -> void:
 	if phase == &"but":
 		attente -= Sim.PAS
+		stats.celebrer(camp_but)
 		if attente <= 0.0:
-			if prolongation or (not illimite and temps <= 0.0 and score[0] != score[1]):
-				_finir()
+			if montrer_buts:
+				phase = &"replay"
+				ralenti.emit()
 			else:
-				if not illimite and temps <= 0.0 and not prolongation:
-					prolongation = true
-				engager()
+				reprendre()
 		return
 	if phase != &"jeu":
 		return
@@ -125,11 +136,14 @@ func avancer() -> void:
 		temps += Sim.PAS
 	else:
 		temps = maxf(0.0, temps - Sim.PAS)
+	stats.avancer()
 	if absf(sim.ballon.z) > LIGNE:
 		# Les bleus attaquent vers -Z.
 		camp_but = 0 if sim.ballon.z < 0.0 else 1
 		score[camp_but] += 1
+		stats.marquer(camp_but, prolongation)
 		buteur = dernier[camp_but]
+		but_marque = {"camp": camp_but, "place": buteur, "passeur": stats.passeur, "vitesse": sim.tir.length(), "horloge": horloge()}
 		_adapter()
 		phase = &"but"
 		attente = CELEBRATION
@@ -141,6 +155,16 @@ func avancer() -> void:
 			engager()
 		else:
 			_finir()
+
+
+## Le but est fêté et revu : nouvel engagement, prolongation ou fin du match.
+func reprendre() -> void:
+	if prolongation or (not illimite and temps <= 0.0 and score[0] != score[1]):
+		_finir()
+	else:
+		if not illimite and temps <= 0.0 and not prolongation:
+			prolongation = true
+		engager()
 
 
 func _finir() -> void:

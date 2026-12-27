@@ -305,6 +305,7 @@ func _lignes_commandes() -> void:
 func _lignes_interface() -> void:
 	_deroulant("UNITÉS DE MESURE", "divers", "imperial", [[false, "Métriques"], [true, "Impériales"]],
 		"Affiche la vitesse en km/h ou en mi/h sous la jauge de turbo.")
+	_case("REPLAYS DES BUTS", "divers", "replays", "Montre chaque but depuis la voiture du buteur avant le nouvel engagement.")
 
 
 func _lignes_streams() -> void:
@@ -790,7 +791,8 @@ func _y_ecran(i: int) -> float:
 
 func _rect_panneau() -> Rect2:
 	var h := 298.0 + (_boutons.size() - 4) * 49.6
-	return Rect2(745, 540 - h * 0.5, 430, h)
+	# À la fin d'un match, le tableau des scores occupe le haut de l'écran.
+	return Rect2(745, (860.0 if onglet == "fin" else 540.0) - h * 0.5, 430, h)
 
 
 func _rect_bouton(i: int) -> Rect2:

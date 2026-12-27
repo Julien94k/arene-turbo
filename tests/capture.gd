@@ -1,7 +1,7 @@
 extends Node
 ## Parcourt le jeu comme un joueur et enregistre des images. Lancé par outils/capturer.sh :
 ## godot --path . res://tests/capture.tscn -- --scenario=garage --dossier=C:/chemin
-const SCENARIOS := ["jeu_libre", "bots", "garage", "vignettes"]
+const SCENARIOS := ["jeu_libre", "bots", "match", "garage", "vignettes"]
 var _dossier := "user://captures"
 var _nom := ""
 
@@ -202,6 +202,104 @@ func _garage() -> void:
 	Input.action_release("arene_boost")
 
 
+## Habillage d'un match : décompte, annonces, points, étiquettes, tableau des scores, replay et résultat.
+func _match() -> void:
+	await get_tree().process_frame
+	get_tree().change_scene_to_file("res://arene/arene.tscn")
+	await get_tree().scene_changed
+	var scene := get_tree().current_scene
+	seed(7)
+	scene.manette = true
+	scene.reglages.divers.merge({"format": 2.0, "niveau_bots": 23.0, "duree": 5.0}, true)
+	scene.reglages.appliquer_prereglage_camera("auteur")
+	scene.jeu_libre()
+	await _attendre(0.2)
+	await _photo("00_jeu_libre")
+	scene.lancer_match()
+	scene.set_process(false)
+	scene.affichage.set_process(false)
+	scene.sim.regler_bot(0, 23.0)
+	var avancer := func(images: int) -> void:
+		for i in images:
+			scene._process(1.0 / 60.0)
+			scene.affichage._process(1.0 / 60.0)
+			scene.scores._process(1.0 / 60.0)
+	avancer.call(3)
+	await _photo("01_trois_arrive")
+	avancer.call(22)
+	await _photo("02_trois")
+	avancer.call(60)
+	await _photo("03_deux")
+	avancer.call(60)
+	await _photo("04_un")
+	avancer.call(50)
+	assert(scene.partie.phase == &"jeu")
+	await _photo("05_go")
+	avancer.call(260)
+	await _photo("06_etiquettes")
+	# Un arrêt de chaque camp et un tir du joueur, annoncés comme en jeu.
+	var stats: RefCounted = scene.partie.stats
+	stats._donner(0, &"tir")
+	stats._donner(2, &"arret_exceptionnel")
+	stats._donner(1, &"passe")
+	avancer.call(20)
+	await _photo("07_points")
+	scene.partie.temps = 30.4
+	avancer.call(60)
+	await _photo("08_trente_secondes")
+	Input.action_press("arene_scores")
+	avancer.call(8)
+	assert(scene.scores.visible)
+	await _photo("09_tableau")
+	Input.action_release("arene_scores")
+	avancer.call(8)
+	assert(not scene.scores.visible)
+	# Jusqu'au prochain but, un bot au volant.
+	for i in 30000:
+		if scene.partie.phase == &"but":
+			break
+		scene.partie.temps = 124.0
+		avancer.call(1)
+	assert(scene.partie.phase == &"but")
+	avancer.call(14)
+	await _photo("10_a_marque")
+	for i in 260:
+		if scene.rejeu.actif:
+			break
+		avancer.call(1)
+	assert(scene.rejeu.actif and scene.sim != scene.partie.sim)
+	avancer.call(4)
+	await _photo("11_replay_debut")
+	avancer.call(200)
+	await _photo("12_replay")
+	while not scene.rejeu.marque:
+		avancer.call(1)
+		if scene.rejeu._but - scene.rejeu._i == 14:
+			await _photo("13_replay_tir")
+	avancer.call(10)
+	await _photo("14_replay_but")
+	for i in 200:
+		if not scene.rejeu.actif:
+			break
+		avancer.call(1)
+	assert(not scene.rejeu.actif and scene.sim == scene.partie.sim and scene.partie.phase == &"decompte")
+	avancer.call(30)
+	await _photo("15_nouvel_engagement")
+	scene.partie.phase = &"jeu"
+	scene.partie.score = [10, 9]
+	scene.partie.prolongation = true
+	scene.partie.temps = 47.0
+	avancer.call(90)
+	await _photo("16_prolongation")
+	scene.partie._finir()
+	assert(scene.pause and scene.menu.onglet == "fin")
+	scene.affichage._process(1.0 / 60.0)
+	for i in 20:
+		scene.scores._process(1.0 / 60.0)
+	await _attendre(0.2)
+	await _photo("17_resultat")
+
+
 func _bots() -> void:
 	await get_tree().process_frame
 	get_tree().change_scene_to_file("res://arene/arene.tscn")
@@ -244,11 +342,12 @@ func _bots() -> void:
 		scene._process(1.0 / 60.0)
 		if photos.has(i):
 			await _photo(photos[i])
-	# But des oranges, ballon lancé dans la cage bleue.
+	# But des oranges, ballon lancé dans la cage bleue. Un but a pu être marqué juste avant : son replay est passé.
 	var buts: int = scene.partie.score[0] + scene.partie.score[1]
-	for i in 600:
+	for i in 2400:
 		if scene.partie.score[0] + scene.partie.score[1] > buts:
 			break
+		scene.passer_rejeu()
 		if scene.partie.phase == &"jeu" and i % 60 == 0:
 			scene.sim._moteur.lancer(Vector3(0, 3, 46), Vector3(0, 0, 30), Vector3.ZERO)
 		scene._process(1.0 / 60.0)

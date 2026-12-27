@@ -14,6 +14,7 @@ Unofficial, not affiliated with Psyonix or Epic Games. Code and docs are in Fren
 - **Physique à 120 Hz** avec [RocketGPU](https://github.com/thecosmicskye/RocketGPU), dans une extension C++.
 - **Matchs du 1 contre 1 au 3 contre 3**, de Bronze à Légende +, avec les réseaux de
   [ByteBotpack](https://github.com/SubparN0va/ByteBotpack). Ni Python ni connexion.
+- **Replay des buts et tableau des scores**, avec des points comptés comme dans Rocket League ([détail](docs/technique.md#points-et-tableau-des-scores)).
 - **Caméra réglable**, dont les lois ont été mesurées sur des vidéos de jeu ([détail](docs/camera.md)).
 - **Garage** : 12 stickers calculés par shader, deux couleurs de peinture, 12 couleurs de turbo.
 - **Images et sons fabriqués par des scripts** du dépôt.
@@ -59,6 +60,8 @@ Les touches sont des positions physiques, notées ici pour un clavier AZERTY. To
 | Regarder derrière | V ou clic milieu | R3 |
 | S'emparer du ballon, dribbler, passe, ballon en l'air (jeu libre) | 1, 2, 3, 4 | Croix haut, droite, gauche, bas |
 | Nouveau départ (jeu libre) | R | View |
+| Tableau des scores (match, maintenir) | Tab | View |
+| Passer le replay d'un but | Espace ou clic droit | X |
 | Pause | Échap ou F1 | Start |
 
 ## Le dépôt
@@ -73,7 +76,7 @@ Les touches sont des positions physiques, notées ici pour un clavier AZERTY. To
 
 ```bash
 godot --headless --path . --script res://tests/test_arene.gd   # conduite, collisions, caméra, commandes, garage
-godot --headless --path . --script res://tests/test_bots.gd    # bots et règles du match
+godot --headless --path . --script res://tests/test_bots.gd    # bots, règles, points et replay
 outils/capturer.sh                                             # parcours du jeu en images, dans captures/
 ```
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Parcourt le jeu et enregistre des images dans captures/<scénario>/ (tests/capture.gd).
-# usage : outils/capturer.sh [jeu_libre bots garage]
+# usage : outils/capturer.sh [jeu_libre bots match garage]
 # Sous Windows, la fenêtre s'ouvre sur un bureau caché. Sous Linux sans écran, dans un écran virtuel (xvfb-run).
 set -uo pipefail
 . "$(dirname "$0")/godot.sh"
-[ $# -eq 0 ] && set -- jeu_libre bots garage
+[ $# -eq 0 ] && set -- jeu_libre bots match garage
 "$GODOT" --headless --path "$RACINE" --import >/dev/null 2>&1
 code=0
 for s in "$@"; do
